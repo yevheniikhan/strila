@@ -13,8 +13,9 @@ use crate::tools::{self, Tool};
 use crate::transcribe::{Segment, Transcript};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 pub fn lang_name(code: &str) -> &'static str {
     if code.get(..2) == Some("en") { "English (British spelling)" } else { crate::langs::english(code) }
@@ -89,7 +90,7 @@ pub struct Translated {
 }
 
 /// Скільки частин перекладати одночасно.
-const PARALLEL: usize = 3;
+const PARALLEL: usize = 6;
 /// Розмір частини в символах: менші частини рідше впираються в ліміт відповіді й швидше повторюються.
 const CHUNK_CHARS: usize = 6_000;
 
@@ -398,81 +399,131 @@ fn speak(client: &Client, o: &DubOpts, text: &str, voice: &str, tmp: &Path, canc
     Err(last)
 }
 
-/// Озвучує сегменти й зводить доріжку. Повертає тривалість і кількість сегментів, які не вдалося озвучити
-/// (на їхньому місці тиша; завдання не зупиняється через окремі фрази).
-/// `progress(готово, усього, помилок)` викликається щопівсекунди, поки фрази озвучуються.
+/// Скільки фраз озвучується одночасно (хмарна модель); локальний сервер працює по одній.
+const TTS_THREADS: usize = 8;
+/// Після «забагато запитів» усі потоки чекають стільки, перш ніж продовжити.
+const RATE_PAUSE: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Коротка причина збою для підсумку («429 …», «empty audio», «no response …»).
+fn short_reason(e: &str) -> String {
+    let e = e.trim();
+    let cut: String = e.chars().take(90).collect();
+    if cut.len() < e.len() { format!("{cut}…") } else { cut }
+}
+
+/// Озвучує сегменти паралельно (кожна фраза зберігається в кеші `tmp`), повторює ті, що не вдалися,
+/// і лише тоді зводить доріжку. Повертає тривалість, кількість фраз без звуку (на їхньому місці тиша)
+/// і найчастішу причину збою.
+/// `progress(готово, усього, помилок)` викликається щопівсекунди.
 pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path, tmp: &Path,
-                  progress: &dyn Fn(usize, usize, usize), cancel: &AtomicBool) -> Result<(f64, usize), String> {
+                  progress: &dyn Fn(usize, usize, usize), cancel: &AtomicBool) -> Result<(f64, usize, String), String> {
+    use std::sync::atomic::AtomicUsize;
     std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
     let n = tr.segments.len();
-    let spec = hound::WavSpec { channels: 1, sample_rate: TTS_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
-    let mut w = hound::WavWriter::create(out_wav, spec).map_err(|e| e.to_string())?;
-    let mut written = 0usize;
     let mut speakers = vec![];
     let voices: Vec<String> = tr.segments.iter().map(|s| voice_for(o, &mut speakers, &s.speaker)).collect();
-    const WINDOW: usize = 24;
-    let mut overflow_cursor = 0usize;
-    let mut failed = 0usize;
-    for w0 in (0..n).step_by(WINDOW) {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(crate::i18n::t("trn.cancelled").into());
-        }
-        let w1 = (w0 + WINDOW).min(n);
-        progress(w0, n, failed);
-        // паралельний синтез вікна (4 потоки)
-        let results: Arc<Mutex<Vec<Option<Result<Vec<i16>, String>>>>> = Arc::new(Mutex::new(vec![None; w1 - w0]));
-        let next = Arc::new(std::sync::atomic::AtomicUsize::new(w0));
-        let done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let bad = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let threads = if o.engine == "local" { 1 } else { TTS_THREADS };
+    // стан кожної фрази: None ще не озвучено, Some(Ok(довжина)), Some(Err(причина))
+    let state: Mutex<Vec<Option<Result<usize, String>>>> = Mutex::new(vec![None; n]);
+    let pause_until: Mutex<Instant> = Mutex::new(Instant::now());
+    let fatal: Mutex<Option<String>> = Mutex::new(None);
+
+    // один прохід пулу потоків по списку фраз
+    let run = |todo: &[usize], threads: usize| {
+        let next = AtomicUsize::new(0);
+        let done = AtomicUsize::new(0);
         std::thread::scope(|sc| {
-            // локальний сервер зазвичай обробляє запити по одному
-            let threads = if o.engine == "local" { 1 } else { 4 };
             let mut hs = vec![];
             for _ in 0..threads {
-                let (results, next, voices, done, bad) = (results.clone(), next.clone(), &voices, done.clone(), bad.clone());
-                hs.push(sc.spawn(move || loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    if i >= w1 || cancel.load(Ordering::Relaxed) {
-                        break;
+                hs.push(sc.spawn(|| loop {
+                    if cancel.load(Ordering::Relaxed) || fatal.lock().unwrap().is_some() { break; }
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(&i) = todo.get(k) else { break };
+                    // спільна пауза після обмеження частоти запитів
+                    loop {
+                        let wait = pause_until.lock().unwrap().saturating_duration_since(Instant::now());
+                        if wait.is_zero() || cancel.load(Ordering::Relaxed) { break; }
+                        std::thread::sleep(wait.min(std::time::Duration::from_millis(300)));
                     }
                     let text = tr.segments[i].text.trim();
                     let r = if text.is_empty() { Ok(vec![]) } else { speak(client, o, text, &voices[i], tmp, cancel) };
-                    if r.is_err() { bad.fetch_add(1, Ordering::Relaxed); }
-                    results.lock().unwrap()[i - w0] = Some(r);
+                    let r = match r {
+                        Ok(c) => Ok(c.len()),
+                        Err(e) => {
+                            if e.contains("429") || e.contains("RESOURCE_EXHAUSTED") || e.to_lowercase().contains("quota") {
+                                *pause_until.lock().unwrap() = Instant::now() + RATE_PAUSE;
+                            }
+                            // ключ або доступ: далі немає сенсу
+                            if e.contains("401") || e.contains("403") || e.contains("API key") {
+                                *fatal.lock().unwrap() = Some(e.clone());
+                            }
+                            Err(e)
+                        }
+                    };
+                    state.lock().unwrap()[i] = Some(r);
                     done.fetch_add(1, Ordering::Relaxed);
                 }));
             }
-            // прогрес по кожній фразі, а не лише по вікнах
             let mut last = usize::MAX;
             while hs.iter().any(|h| !h.is_finished()) {
-                let d = done.load(Ordering::Relaxed);
-                if d != last {
-                    last = d;
-                    progress(w0 + d, n, failed + bad.load(Ordering::Relaxed));
+                let st = state.lock().unwrap();
+                let ok = st.iter().filter(|x| matches!(x, Some(Ok(_)))).count();
+                let bad = st.iter().filter(|x| matches!(x, Some(Err(_)))).count();
+                drop(st);
+                if ok * 100_000 + bad != last {
+                    last = ok * 100_000 + bad;
+                    progress(ok, n, bad);
                 }
                 std::thread::sleep(std::time::Duration::from_millis(500));
             }
+            let _ = done.load(Ordering::Relaxed);
         });
-        let res = Arc::try_unwrap(results).map_err(|_| "internal")?.into_inner().unwrap();
-        if cancel.load(Ordering::Relaxed) {
-            return Err(crate::i18n::t("trn.cancelled").into());
-        }
-        let mut clips = vec![];
-        for (k, r) in res.into_iter().enumerate() {
-            match r.unwrap_or_else(|| Err("cancelled".into())) {
-                Ok(c) => clips.push(c),
-                Err(e) => {
-                    // один збій не зупиняє озвучку, але суцільні збої (ключ, ліміти) зупиняють
-                    log::warn!("tts segment {}: {e}", w0 + k);
-                    failed += 1;
-                    if failed > 5 && failed * 4 > w1 {
-                        return Err(e);
-                    }
-                    clips.push(vec![]);
-                }
+    };
+
+    // 1) усі фрази паралельно
+    let all: Vec<usize> = (0..n).collect();
+    run(&all, threads);
+    if let Some(e) = fatal.lock().unwrap().clone() { return Err(e); }
+    // 2) повтор тих, що не вдалися: після паузи, меншою кількістю потоків
+    for round in 0..2 {
+        if cancel.load(Ordering::Relaxed) { return Err(crate::i18n::t("trn.cancelled").into()); }
+        let failed: Vec<usize> = state.lock().unwrap().iter().enumerate()
+            .filter(|(_, x)| matches!(x, Some(Err(_)))).map(|(i, _)| i).collect();
+        if failed.is_empty() { break; }
+        log::info!("tts: retrying {} phrases (round {})", failed.len(), round + 1);
+        std::thread::sleep(std::time::Duration::from_secs(5 + 10 * round as u64));
+        run(&failed, (threads / 2).max(1));
+    }
+    if cancel.load(Ordering::Relaxed) { return Err(crate::i18n::t("trn.cancelled").into()); }
+    if let Some(e) = fatal.lock().unwrap().clone() { return Err(e); }
+    let st = state.into_inner().unwrap();
+    // найчастіша причина збою
+    let mut reasons: Vec<(String, usize)> = vec![];
+    for e in st.iter().filter_map(|x| match x { Some(Err(e)) => Some(short_reason(e)), _ => None }) {
+        match reasons.iter_mut().find(|(r, _)| *r == e) { Some(r) => r.1 += 1, None => reasons.push((e, 1)) }
+    }
+    reasons.sort_by(|a, b| b.1.cmp(&a.1));
+    let failed = st.iter().filter(|x| !matches!(x, Some(Ok(_)))).count();
+    if failed * 2 > n && n > 4 {
+        return Err(reasons.first().map(|r| r.0.clone()).unwrap_or_else(|| "speech synthesis failed".into()));
+    }
+    let reason = reasons.first().map(|r| r.0.clone()).unwrap_or_default();
+
+    // 3) зведення доріжки з кешу, вікнами (план зсувів рахується на вікно)
+    let spec = hound::WavSpec { channels: 1, sample_rate: TTS_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut w = hound::WavWriter::create(out_wav, spec).map_err(|e| e.to_string())?;
+    let mut written = 0usize;
+    const WINDOW: usize = 24;
+    let mut overflow_cursor = 0usize;
+    for w0 in (0..n).step_by(WINDOW) {
+        let w1 = (w0 + WINDOW).min(n);
+        let clips: Vec<Vec<i16>> = (w0..w1).map(|i| match &st[i] {
+            Some(Ok(_)) => {
+                let text = tr.segments[i].text.trim();
+                if text.is_empty() { vec![] } else { speak(client, o, text, &voices[i], tmp, cancel).unwrap_or_default() }
             }
-        }
-        // план для вікна з урахуванням уже записаного
+            _ => vec![],
+        }).collect();
         let lens: Vec<usize> = clips.iter().map(|c| c.len()).collect();
         let mut positions = plan(&tr.segments[w0..w1], &lens, o.max_speed);
         // зсув, якщо попереднє вікно залізло далі
@@ -505,8 +556,8 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
         written += 1;
     }
     w.finalize().map_err(|e| e.to_string())?;
-    progress(n, n, failed);
-    Ok((written as f64 / TTS_RATE as f64, failed))
+    progress(n - failed, n, failed);
+    Ok((written as f64 / TTS_RATE as f64, failed, reason))
 }
 
 /// Голоси за описом (Voice design) для мовців оригіналу. Голос не копіюється: модель описує його

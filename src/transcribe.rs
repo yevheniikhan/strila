@@ -1191,7 +1191,7 @@ fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
                     ctx.stage(t("trn.st_tts").into(), 0.9);
                     let wav = tmp.join(format!("dub_{tgt}.wav"));
                     let n = translated.segments.len();
-                    let (_, tts_failed) = crate::dub::synthesize(&client, &dub_opts, &translated, &wav, &tmp.join("tts"),
+                    let (_, tts_failed, tts_reason) = crate::dub::synthesize(&client, &dub_opts, &translated, &wav, &tmp.join("tts"),
                         &|i, _, bad| {
                             let msg = if bad > 0 { tf("trn.st_tts_nf", &[&i, &n, &bad]) } else { tf("trn.st_tts_n", &[&i, &n]) };
                             // у журнал етапу раз на 50 фраз, рядок стану й картка етапу щоразу
@@ -1202,6 +1202,7 @@ fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
                         }, ctx.cancel).map_err(|e| if dub_opts.engine == "local" { tf("wf.local_failed", &[&dub_opts.local_url, &e]) } else { e })?;
                     if tts_failed > 0 {
                         ctx.note(tf("wf.tts_partial", &[&tts_failed]));
+                        if !tts_reason.is_empty() { ctx.note(tf("wf.tts_reason", &[&tts_reason])); }
                         ctx.step_note("tts", tf("wf.tts_partial", &[&tts_failed]));
                     }
                     ctx.step("tts", crate::vtx::StepState::Done);

@@ -5,6 +5,17 @@ All notable changes to STRILA are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.7-beta] - 2026-12-21
+
+### Changed
+- **Faster video dubbing**: phrases are voiced 8 at a time across the whole recording instead of in batches of 24 that
+  waited for their slowest phrase; the track is assembled once everything is voiced. When the service answers "too many
+  requests", all workers pause for 20 s instead of each retrying on its own.
+- **Fewer silent gaps in dubbing**: phrases that failed are tried again in two more rounds after a pause. Whatever still
+  fails is reported with the most common reason (for example a request limit or an empty answer from the model). A
+  wrong or blocked key stops the step at once instead of producing a silent track.
+- **Faster translation**: six parts of the text are translated at once instead of three.
+
 ## [0.8.6-beta] - 2026-12-18
 
 ### Added
