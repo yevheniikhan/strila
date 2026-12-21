@@ -120,6 +120,8 @@ pub struct Settings {
     pub trn_speaker_voices: String,
     pub trn_tts_style: String,
     pub trn_max_speed: f32,
+    /// об'єднувати сусідні фрази в один запит озвучки (менше запитів: важливо при добовому ліміті)
+    pub trn_tts_group: bool,
     pub trn_bg_volume: f32,
     pub trn_bg_separate: bool,
     /// розпізнавання: «gemini» або «whisper» (локально)
@@ -413,6 +415,7 @@ impl Default for Settings {
             trn_speaker_voices: "Charon, Kore, Iapetus, Erinome".into(),
             trn_tts_style: "clear, calm, natural documentary narration".into(),
             trn_max_speed: 1.3,
+            trn_tts_group: true,
             trn_bg_volume: 0.12,
             trn_bg_separate: true,
             trn_engine: "gemini".into(),

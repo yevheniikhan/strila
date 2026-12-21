@@ -67,11 +67,21 @@ impl ApiError {
         Self { status: 0, message: e.to_string() }
     }
     pub fn retryable(&self) -> bool {
-        matches!(self.status, 0 | 429 | 500 | 502 | 503 | 504)
+        matches!(self.status, 0 | 429 | 500 | 502 | 503 | 504) && !self.daily_quota()
+    }
+    /// Вичерпано добовий ліміт запитів: повтор допоможе лише наступної доби.
+    pub fn daily_quota(&self) -> bool {
+        self.status == 429 && is_daily_quota(&self.message)
     }
     pub fn is_invalid_argument(&self) -> bool {
         self.status == 400
     }
+}
+
+/// Повідомлення про добовий ліміт (Gemini: «…_per_day», «PerDay», «per day»).
+pub fn is_daily_quota(msg: &str) -> bool {
+    let m = msg.to_lowercase();
+    m.contains("per_day") || m.contains("perday") || m.contains("per day")
 }
 
 type R<T> = Result<T, ApiError>;

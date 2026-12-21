@@ -8,6 +8,13 @@ All notable changes to STRILA are documented here. The format follows
 ## [0.8.7-beta] - 2026-12-21
 
 ### Changed
+- **Several phrases per speech request** (Transcription → dubbing, on by default): neighbouring phrases of one voice,
+  up to about 1500 characters, are voiced in one request and cut at the pauses, so a two-hour video needs tens of
+  requests instead of more than a thousand. This matters under a daily model limit (for example 100 requests a day on
+  a lower billing tier). Phrases already voiced one by one in an earlier run are reused.
+- **Daily limit stops the step with a clear message**: when the speech model's daily request limit is used up, voicing
+  stops at once instead of filling the track with silence and retrying for hours; voiced phrases are kept for the next
+  run.
 - **Faster video dubbing**: phrases are voiced 8 at a time across the whole recording instead of in batches of 24 that
   waited for their slowest phrase; the track is assembled once everything is voiced. When the service answers "too many
   requests", all workers pause for 20 s instead of each retrying on its own.

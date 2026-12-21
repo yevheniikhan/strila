@@ -291,6 +291,8 @@ pub struct DubOpts {
     pub voice_design: bool,
     /// мовець → ідентифікатор створеного голосу
     pub designed: Vec<(String, String)>,
+    /// скільки знаків тексту найбільше в одному запиті озвучки (кілька фраз разом; 0: по одній фразі)
+    pub group_chars: usize,
 }
 
 fn atempo(samples: &[i16], ratio: f32, tmp: &Path) -> Option<Vec<i16>> {
@@ -362,10 +364,7 @@ pub fn plan(segs: &[Segment], lens: &[usize], max_speed: f32) -> Vec<(usize, f32
 /// Озвучка одного сегмента з кешем у `tmp` (повторний запуск не платить удруге) і повторами.
 /// Якщо голос за описом не спрацював, береться готовий голос.
 fn speak(client: &Client, o: &DubOpts, text: &str, voice: &str, tmp: &Path, cancel: &AtomicBool) -> Result<Vec<i16>, String> {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    (&o.engine, &o.tts_model, &o.local_model, voice, &o.style, text).hash(&mut h);
-    let file = tmp.join(format!("seg_{:016x}.pcm", h.finish()));
+    let file = cache_file(o, text, voice, tmp);
     if let Ok(b) = std::fs::read(&file) {
         if !b.is_empty() {
             return Ok(b.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect());
@@ -399,6 +398,70 @@ fn speak(client: &Client, o: &DubOpts, text: &str, voice: &str, tmp: &Path, canc
     Err(last)
 }
 
+/// Файл кешу озвучки для тексту й голосу.
+fn cache_file(o: &DubOpts, text: &str, voice: &str, tmp: &Path) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (&o.engine, &o.tts_model, &o.local_model, voice, &o.style, text).hash(&mut h);
+    tmp.join(format!("seg_{:016x}.pcm", h.finish()))
+}
+
+/// Розрізати озвучку кількох фраз на частини: межі шукаємо в найтихіших місцях поблизу очікуваних
+/// (за часткою знаків кожної фрази). Повертає стільки частин, скільки ваг.
+pub fn split_by_silence(pcm: &[i16], weights: &[usize]) -> Vec<Vec<i16>> {
+    let k = weights.len();
+    if k <= 1 || pcm.is_empty() {
+        return vec![pcm.to_vec()];
+    }
+    // енергія по 10 мс, згладжена вікном 150 мс
+    let fr = TTS_RATE as usize / 100;
+    let e: Vec<f32> = pcm.chunks(fr).map(|c| c.iter().map(|&x| (x as f32).powi(2)).sum::<f32>() / c.len() as f32).collect();
+    let m = e.len();
+    let win = 7usize;
+    let sm: Vec<f32> = (0..m).map(|i| {
+        let (a, b) = (i.saturating_sub(win), (i + win + 1).min(m));
+        e[a..b].iter().sum::<f32>() / (b - a) as f32
+    }).collect();
+    let total: usize = weights.iter().sum::<usize>().max(1);
+    let mut cuts = vec![0usize];
+    let mut acc = 0usize;
+    for (j, w) in weights.iter().enumerate().take(k - 1) {
+        acc += w;
+        let want = acc * m / total;
+        let piece = (w * m / total).max(1);
+        let next_piece = (weights[j + 1] * m / total).max(1);
+        // шукаємо в межах третини сусідніх частин, не раніше за попередній розріз + 0,3 с
+        let lo = want.saturating_sub(piece / 3).max(cuts.last().copied().unwrap_or(0) + 30).min(m.saturating_sub(1));
+        let hi = (want + next_piece / 3).min(m.saturating_sub(1)).max(lo);
+        let best = (lo..=hi).min_by(|&a, &b| sm[a].partial_cmp(&sm[b]).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(want);
+        cuts.push(best);
+    }
+    cuts.push(m);
+    (0..k).map(|j| {
+        let (a, b) = ((cuts[j] * fr).min(pcm.len()), (cuts[j + 1] * fr).min(pcm.len()));
+        trim_silence(&pcm[a..b.max(a)]).to_vec()
+    }).collect()
+}
+
+/// Групи сусідніх фраз одного голосу для спільного запиту (не більше `max_chars` знаків).
+pub fn group_phrases(texts: &[&str], voices: &[String], todo: &[usize], max_chars: usize) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = vec![];
+    let mut cur: Vec<usize> = vec![];
+    let mut chars = 0usize;
+    for &i in todo {
+        let n = texts[i].chars().count();
+        let breaks = cur.last().is_some_and(|&p| p + 1 != i || voices[p] != voices[i]) || chars + n > max_chars;
+        if !cur.is_empty() && breaks {
+            out.push(std::mem::take(&mut cur));
+            chars = 0;
+        }
+        cur.push(i);
+        chars += n;
+    }
+    if !cur.is_empty() { out.push(cur); }
+    out
+}
+
 /// Скільки фраз озвучується одночасно (хмарна модель); локальний сервер працює по одній.
 const TTS_THREADS: usize = 8;
 /// Після «забагато запитів» усі потоки чекають стільки, перш ніж продовжити.
@@ -428,40 +491,73 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
     let pause_until: Mutex<Instant> = Mutex::new(Instant::now());
     let fatal: Mutex<Option<String>> = Mutex::new(None);
 
-    // один прохід пулу потоків по списку фраз
-    let run = |todo: &[usize], threads: usize| {
+    // частини, що вже озвучені: окремі фрази з кешу (попередні запуски) або шматки груп у теці pieces
+    let pieces = tmp.join("pieces");
+    let _ = std::fs::remove_dir_all(&pieces);
+    std::fs::create_dir_all(&pieces).map_err(|e| e.to_string())?;
+    let piece_file = |i: usize| pieces.join(format!("p{i:05}.pcm"));
+    let texts: Vec<&str> = tr.segments.iter().map(|s| s.text.trim()).collect();
+    let save_piece = |i: usize, pcm: &[i16]| {
+        let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let _ = std::fs::write(piece_file(i), bytes);
+    };
+    {
+        let mut st = state.lock().unwrap();
+        for i in 0..n {
+            if texts[i].is_empty() {
+                st[i] = Some(Ok(0));
+            } else if let Ok(b) = std::fs::read(cache_file(o, texts[i], &voices[i], tmp)) {
+                if !b.is_empty() {
+                    std::fs::write(piece_file(i), &b).map_err(|e| e.to_string())?;
+                    st[i] = Some(Ok(b.len() / 2));
+                }
+            }
+        }
+    }
+
+    // один прохід пулу потоків: одиниця роботи це група сусідніх фраз (або одна фраза)
+    let run = |todo: &[usize], threads: usize, group_chars: usize| {
+        let groups = if group_chars > 0 { group_phrases(&texts, &voices, todo, group_chars) } else { todo.iter().map(|&i| vec![i]).collect() };
         let next = AtomicUsize::new(0);
-        let done = AtomicUsize::new(0);
         std::thread::scope(|sc| {
             let mut hs = vec![];
             for _ in 0..threads {
                 hs.push(sc.spawn(|| loop {
                     if cancel.load(Ordering::Relaxed) || fatal.lock().unwrap().is_some() { break; }
                     let k = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(&i) = todo.get(k) else { break };
+                    let Some(g) = groups.get(k) else { break };
                     // спільна пауза після обмеження частоти запитів
                     loop {
                         let wait = pause_until.lock().unwrap().saturating_duration_since(Instant::now());
                         if wait.is_zero() || cancel.load(Ordering::Relaxed) { break; }
                         std::thread::sleep(wait.min(std::time::Duration::from_millis(300)));
                     }
-                    let text = tr.segments[i].text.trim();
-                    let r = if text.is_empty() { Ok(vec![]) } else { speak(client, o, text, &voices[i], tmp, cancel) };
-                    let r = match r {
-                        Ok(c) => Ok(c.len()),
+                    let joined = g.iter().map(|&i| texts[i]).collect::<Vec<_>>().join("\n");
+                    match speak(client, o, &joined, &voices[g[0]], tmp, cancel) {
+                        Ok(pcm) => {
+                            let parts = if g.len() == 1 { vec![pcm] }
+                                else { split_by_silence(&pcm, &g.iter().map(|&i| texts[i].chars().count()).collect::<Vec<_>>()) };
+                            let mut st = state.lock().unwrap();
+                            for (j, &i) in g.iter().enumerate() {
+                                let part = parts.get(j).cloned().unwrap_or_default();
+                                save_piece(i, &part);
+                                st[i] = Some(Ok(part.len()));
+                            }
+                        }
                         Err(e) => {
-                            if e.contains("429") || e.contains("RESOURCE_EXHAUSTED") || e.to_lowercase().contains("quota") {
+                            if crate::genai::is_daily_quota(&e) {
+                                *fatal.lock().unwrap() = Some(crate::i18n::tf("dub.daily_quota", &[&o.tts_model, &short_reason(&e)]));
+                            } else if e.contains("429") || e.contains("RESOURCE_EXHAUSTED") || e.to_lowercase().contains("quota") {
                                 *pause_until.lock().unwrap() = Instant::now() + RATE_PAUSE;
                             }
                             // ключ або доступ: далі немає сенсу
                             if e.contains("401") || e.contains("403") || e.contains("API key") {
                                 *fatal.lock().unwrap() = Some(e.clone());
                             }
-                            Err(e)
+                            let mut st = state.lock().unwrap();
+                            for &i in g { st[i] = Some(Err(e.clone())); }
                         }
-                    };
-                    state.lock().unwrap()[i] = Some(r);
-                    done.fetch_add(1, Ordering::Relaxed);
+                    }
                 }));
             }
             let mut last = usize::MAX;
@@ -476,13 +572,12 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
                 }
                 std::thread::sleep(std::time::Duration::from_millis(500));
             }
-            let _ = done.load(Ordering::Relaxed);
         });
     };
 
-    // 1) усі фрази паралельно
-    let all: Vec<usize> = (0..n).collect();
-    run(&all, threads);
+    // 1) усе, чого ще немає, паралельно
+    let todo: Vec<usize> = { let st = state.lock().unwrap(); (0..n).filter(|&i| st[i].is_none()).collect() };
+    run(&todo, threads, o.group_chars);
     if let Some(e) = fatal.lock().unwrap().clone() { return Err(e); }
     // 2) повтор тих, що не вдалися: після паузи, меншою кількістю потоків
     for round in 0..2 {
@@ -492,7 +587,8 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
         if failed.is_empty() { break; }
         log::info!("tts: retrying {} phrases (round {})", failed.len(), round + 1);
         std::thread::sleep(std::time::Duration::from_secs(5 + 10 * round as u64));
-        run(&failed, (threads / 2).max(1));
+        // повтор меншими групами: так одна невдала відповідь зачіпає менше фраз
+        run(&failed, (threads / 2).max(1), o.group_chars / 3);
     }
     if cancel.load(Ordering::Relaxed) { return Err(crate::i18n::t("trn.cancelled").into()); }
     if let Some(e) = fatal.lock().unwrap().clone() { return Err(e); }
@@ -518,10 +614,8 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
     for w0 in (0..n).step_by(WINDOW) {
         let w1 = (w0 + WINDOW).min(n);
         let clips: Vec<Vec<i16>> = (w0..w1).map(|i| match &st[i] {
-            Some(Ok(_)) => {
-                let text = tr.segments[i].text.trim();
-                if text.is_empty() { vec![] } else { speak(client, o, text, &voices[i], tmp, cancel).unwrap_or_default() }
-            }
+            Some(Ok(len)) if *len > 0 => std::fs::read(piece_file(i)).map(|b| b.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect())
+                .unwrap_or_default(),
             _ => vec![],
         }).collect();
         let lens: Vec<usize> = clips.iter().map(|c| c.len()).collect();
@@ -556,6 +650,7 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
         written += 1;
     }
     w.finalize().map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&pieces);
     progress(n - failed, n, failed);
     Ok((written as f64 / TTS_RATE as f64, failed, reason))
 }
@@ -695,6 +790,28 @@ mod tests {
     use super::*;
 
     fn seg(s: f64, e: f64) -> Segment { Segment { start: s, end: e, speaker: String::new(), text: "x".into() } }
+
+    #[test]
+    fn groups_neighbours_of_one_voice_and_splits_at_pauses() {
+        let texts = ["Перша фраза.", "Друга.", "Третя фраза тут.", "Четверта."];
+        let voices: Vec<String> = vec!["A".into(), "A".into(), "B".into(), "B".into()];
+        let g = group_phrases(&texts, &voices, &[0, 1, 2, 3], 1000);
+        assert_eq!(g, vec![vec![0, 1], vec![2, 3]]);
+        let g = group_phrases(&texts, &voices, &[0, 2, 3], 1000);
+        assert_eq!(g, vec![vec![0], vec![2, 3]]);
+        assert_eq!(group_phrases(&texts, &voices, &[2, 3], 10), vec![vec![2], vec![3]]);
+        // два «слова» по 1 с з паузою 0,5 с: розріз у паузі
+        let r = TTS_RATE as usize;
+        let tone = |len: usize| (0..len).map(|i| ((i as f32 * 0.07).sin() * 8000.0) as i16).collect::<Vec<i16>>();
+        let mut pcm = tone(r);
+        pcm.extend(vec![0i16; r / 2]);
+        pcm.extend(tone(r));
+        let parts = split_by_silence(&pcm, &[10, 10]);
+        assert_eq!(parts.len(), 2);
+        for p in &parts {
+            assert!((p.len() as i64 - r as i64).abs() < (r / 5) as i64, "piece {}", p.len());
+        }
+    }
 
     #[test]
     fn plans_without_overlap_and_speeds_up() {

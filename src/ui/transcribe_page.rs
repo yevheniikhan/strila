@@ -202,6 +202,7 @@ impl App {
         }
         if s.trn_dub && media {
             row(ui, p, t("trn.max_speed"), |ui| ui.add(egui::Slider::new(&mut s.trn_max_speed, 1.0..=1.6).step_by(0.05).suffix("×")));
+            row(ui, p, "", |ui| ui.checkbox(&mut s.trn_tts_group, t("trn.tts_group")).on_hover_text(t("trn.tts_group_tip")));
             row(ui, p, "", |ui| ui.add_enabled(crate::stems::AVAILABLE, egui::Checkbox::new(&mut s.trn_bg_separate, t("trn.bg_separate"))));
             if !crate::stems::AVAILABLE {
                 hint(ui, p, t("stems.unavailable"));
@@ -975,6 +976,7 @@ impl App {
                 speaker_voices: if s.trn_diarization { speaker_voices } else { vec![] },
                 style: s.trn_tts_style.clone(),
                 max_speed: s.trn_max_speed,
+                group_chars: if s.trn_tts_group { 1500 } else { 0 },
                 engine: s.trn_tts_engine.clone(),
                 local_url: s.local_tts_url.trim().to_string(),
                 local_model: s.local_tts_model.trim().to_string(),
