@@ -34,7 +34,7 @@ pub const BACKEND_VERTEX_EXPRESS: &str = "vertex_express";
 pub const DEFAULT_MODEL: &str = "gemini-4-live-translate";
 pub const LEGACY_MODEL: &str = "gemini-3.5-live-translate-preview";
 /// Поточна ревізія формату налаштувань (для одноразових міграцій).
-pub const CONFIG_REV: u32 = 2;
+pub const CONFIG_REV: u32 = 3;
 /// Межа розміру інструкцій із глосарієм (символи). Документація ліміту не називає, але інструкція
 /// займає частину контексту сесії (16K токенів у gemini-4-live-translate), тож тримаємо її стислою.
 pub const INSTRUCTION_MAX_CHARS: usize = 12_000;
@@ -748,6 +748,10 @@ impl Settings {
             self.dark_theme = true;
             self.pill_enabled = true;
         }
+        if self.config_rev < 3 {
+            // 0.9: керування й «Написати й озвучити» зібрано в пігулці; стару плаваючу панель вимкнено
+            self.floating_enabled = false;
+        }
         self.config_rev = CONFIG_REV;
         if ![BACKEND_GEMINI_KEY, BACKEND_VERTEX_ADC, BACKEND_VERTEX_SA, BACKEND_VERTEX_EXPRESS].contains(&self.backend.as_str()) {
             self.backend = BACKEND_GEMINI_KEY.into();
@@ -1387,7 +1391,7 @@ mod instruction_tests {
         let s = s.sanitised();
         assert!(s.dark_theme && s.pill_enabled);
         assert_eq!(s.config_rev, CONFIG_REV);
-        let mut light: Settings = serde_json::from_str(r#"{"dark_theme":false,"config_rev":2}"#).unwrap();
+        let mut light: Settings = serde_json::from_str(r#"{"dark_theme":false,"config_rev":3}"#).unwrap();
         light = light.sanitised();
         assert!(!light.dark_theme);
         assert!(Settings::default().dark_theme);

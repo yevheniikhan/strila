@@ -493,9 +493,10 @@ impl App {
                 let mut g = self.sh.settings.lock().unwrap();
                 g.overlay_enabled = !g.overlay_enabled;
             }
-            if toggle(ui, p, Icon::Panel, lbl(t("tog.panel")), s.floating_enabled, &tip(t("tog.panel"), t("sub.panel_show"))).clicked() {
+            // плаваюча панель тепер у пігулці: перемикач показує й ховає пігулку
+            if toggle(ui, p, Icon::Pill, lbl(t("tog.widget")), s.pill_enabled, &tip(t("tog.widget"), t("tog.widget_tip"))).clicked() {
                 let mut g = self.sh.settings.lock().unwrap();
-                g.floating_enabled = !g.floating_enabled;
+                g.pill_enabled = !g.pill_enabled;
             }
             // мікшер: усі гучності в одному місці, діють одразу
             let mix_id = ui.make_persistent_id("mixer");
@@ -1767,7 +1768,11 @@ impl eframe::App for App {
             (s.dark_theme, s.overlay_enabled, s.floating_enabled, s.spk_floating, s.ui_lang.clone())
         };
         set_lang(i18n::lang_from_code(&lang));
-        let pill_on = self.sh.settings.lock().unwrap().pill_enabled;
+        let pill_on = self.sh.settings.lock().unwrap().pill_enabled && !pill::hidden();
+        // з пігулкою «Написати й озвучити» відкривається в ній самій, окреме вікно не потрібне
+        let speak_on = speak_on && !pill_on;
+        // стара плаваюча панель дублює пігулку: показуємо її лише без пігулки
+        let panel_on = panel_on && !pill_on;
         ctx.data_mut(|d| d.insert_temp(egui::Id::new("pill-on"), pill_on));
         overlay::guard_stray_windows(ctx, overlay_on, panel_on, speak_on);
         let p = Pal::new(dark);

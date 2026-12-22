@@ -165,109 +165,7 @@ fn widget_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
             .inner_margin(egui::Margin::same(14));
         let r = frame.show(ui, |ui| {
             ui.set_width(412.0);
-            // ---------- заголовок: ручка, назва, навушники, головне вікно, закрити
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let (hr, h) = ui.allocate_exact_size(Vec2::new(16.0, 26.0), Sense::click_and_drag());
-                paint_icon(ui.painter(), Rect::from_center_size(hr.center(), Vec2::splat(16.0)), Icon::Grip, if h.hovered() { p.text } else { p.text3 });
-                if h.drag_started() { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
-                let (tr, tresp) = ui.allocate_exact_size(Vec2::new(200.0, 26.0), Sense::click_and_drag());
-                let tw = ui.painter().text(tr.left_center(), Align2::LEFT_CENTER, t("nav.speak"), semibold(14.0), p.text).width();
-                ui.painter().text(Pos2::new(tr.left() + tw + 8.0, tr.center().y), Align2::LEFT_CENTER, "Ctrl Shift Y", mono(10.5), p.text3);
-                if tresp.drag_started() { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if icon_button(ui, &p, Icon::Close, 26.0, false, t("spk.float_close")).clicked() {
-                        s.spk_floating = false;
-                    }
-                    if icon_button(ui, &p, Icon::External, 26.0, false, t("panel.open_main")).clicked() {
-                        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Minimized(false));
-                        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
-                    }
-                    if icon_button(ui, &p, Icon::Headphones, 26.0, s.spk_headphones, t("spk.hear_tip")).clicked() {
-                        s.spk_headphones = !s.spk_headphones;
-                    }
-                    if icon_button(ui, &p, if s.spk_vmic { Icon::Mic } else { Icon::MicOff }, 26.0, s.spk_vmic, t("spk.vmic")).clicked() {
-                        s.spk_vmic = !s.spk_vmic;
-                    }
-                });
-            });
-            ui.add_space(8.0);
-            speak_viz(ui, &p, sh, 76.0);
-            ui.add_space(10.0);
-            // ---------- текст: Enter озвучує, Shift+Enter новий рядок
-            let id = egui::Id::new("spk-float-text");
-            let mut text: String = ui.data_mut(|d| d.get_temp(id).unwrap_or_default());
-            let focused = ui.memory(|m| m.has_focus(id));
-            let enter = focused && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
-            let listen_key = focused && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
-            let r = ui.add(egui::TextEdit::multiline(&mut text).id(id).hint_text(t("spk.float_ph")).desired_rows(2)
-                .desired_width(f32::INFINITY).font(egui::FontId::proportional(15.0)));
-            if ctx.cumulative_pass_nr() < 2 { r.request_focus(); }
-            let mut go: Option<(String, bool)> = None;
-            if enter { go = Some((text.trim().to_string(), false)); }
-            if listen_key { go = Some((text.trim().to_string(), true)); }
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if button(ui, &p, Some(Icon::Speaker), t("spk.say"), 1, 140.0, 36.0).on_hover_text("Enter").clicked() {
-                    go = Some((text.trim().to_string(), false));
-                }
-                if button(ui, &p, Some(Icon::Headphones), t("spk.listen"), 0, 0.0, 36.0).on_hover_text(t("spk.listen_tip")).clicked() {
-                    go = Some((text.trim().to_string(), true));
-                }
-                if button(ui, &p, Some(Icon::Stop), t("spk.stop"), 0, 0.0, 36.0).clicked() {
-                    sh.speaker.stop();
-                }
-                // повтор останнього, що прозвучало
-                let last = sh.speaker.blocks.lock().unwrap().iter().rev().find(|b| b.pcm.is_some() && b.state == State::Done).map(|b| b.id);
-                if let Some(id) = last {
-                    if icon_button(ui, &p, Icon::Refresh, 36.0, false, t("spk.replay_tip")).clicked() {
-                        if let Ok(o) = speak_opts(sh, &s, false) { sh.speaker.replay(id, o); }
-                    }
-                }
-            });
-            // ---------- швидкі фрази
-            if !s.spk_quick.is_empty() {
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                    for q in s.spk_quick.iter().take(10) {
-                        let short: String = if q.chars().count() > 28 { format!("{}…", q.chars().take(27).collect::<String>()) } else { q.clone() };
-                        let r = ui.add(egui::Button::new(egui::RichText::new(short).font(ui_font(12.0))).small()).on_hover_text(q);
-                        if r.clicked() { go = Some((q.clone(), false)); }
-                        if r.secondary_clicked() { go = Some((q.clone(), true)); }
-                    }
-                });
-            }
-            // ---------- нещодавні: повтор без нового запиту
-            let recent: Vec<(u64, String)> = {
-                let b = sh.speaker.blocks.lock().unwrap();
-                let mut seen = std::collections::HashSet::new();
-                b.iter().rev().filter(|x| x.pcm.is_some() && x.state == State::Done && !x.listen_only)
-                    .filter(|x| seen.insert(x.text.clone())).take(3).map(|x| (x.id, x.text.clone())).collect()
-            };
-            if !recent.is_empty() {
-                ui.add_space(8.0);
-                hrule(ui, &p);
-                ui.add_space(4.0);
-                ui.label(egui::RichText::new(t("spk.recent")).font(semibold(11.5)).color(p.text3));
-                for (id, txt) in recent {
-                    ui.horizontal(|ui| {
-                        let w = ui.available_width() - 40.0;
-                        ui.scope(|ui| {
-                            ui.set_width(w);
-                            ui.add(egui::Label::new(egui::RichText::new(&txt).font(ui_font(12.5)).color(p.text2)).truncate());
-                        });
-                        if icon_button(ui, &p, Icon::Refresh, 30.0, false, t("spk.replay_tip")).clicked() {
-                            if let Ok(o) = speak_opts(sh, &s, false) { sh.speaker.replay(id, o); }
-                        }
-                    });
-                }
-            }
-            if let Some((txt, listen)) = go.filter(|(x, _)| !x.is_empty()) {
-                if say(sh, &s, &txt, listen) && txt == text.trim() { text.clear(); }
-                r.request_focus();
-            }
-            ui.data_mut(|d| d.insert_temp(id, text));
+            compose_body(ui, ctx, &p, sh, &mut s, false);
         });
         measured = r.response.rect.size();
     });
@@ -306,4 +204,114 @@ fn widget_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
         drop(g);
         ctx.request_repaint_of(ViewportId::ROOT);
     }
+}
+
+/// Вміст картки «Написати й озвучити»: окреме вікно або частина пігулки (`embedded`).
+pub fn compose_body(ui: &mut egui::Ui, ctx: &egui::Context, p: &Pal, sh: &Arc<Shared>, s: &mut Settings, embedded: bool) {
+    // ---------- заголовок: ручка, назва, навушники, головне вікно, закрити
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        if !embedded {
+            let (hr, h) = ui.allocate_exact_size(Vec2::new(16.0, 26.0), Sense::click_and_drag());
+            paint_icon(ui.painter(), Rect::from_center_size(hr.center(), Vec2::splat(16.0)), Icon::Grip, if h.hovered() { p.text } else { p.text3 });
+            if h.drag_started() { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
+        }
+        let (tr, tresp) = ui.allocate_exact_size(Vec2::new(200.0, 26.0), Sense::click_and_drag());
+        let tw = ui.painter().text(tr.left_center(), Align2::LEFT_CENTER, t("nav.speak"), semibold(14.0), p.text).width();
+        ui.painter().text(Pos2::new(tr.left() + tw + 8.0, tr.center().y), Align2::LEFT_CENTER, "Ctrl Shift Y", mono(10.5), p.text3);
+        if tresp.drag_started() { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if icon_button(ui, &p, Icon::Close, 26.0, false, t("spk.float_close")).clicked() {
+                s.spk_floating = false;
+            }
+            if icon_button(ui, &p, Icon::External, 26.0, false, t("panel.open_main")).clicked() {
+                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+            }
+            if icon_button(ui, &p, Icon::Headphones, 26.0, s.spk_headphones, t("spk.hear_tip")).clicked() {
+                s.spk_headphones = !s.spk_headphones;
+            }
+            if icon_button(ui, &p, if s.spk_vmic { Icon::Mic } else { Icon::MicOff }, 26.0, s.spk_vmic, t("spk.vmic")).clicked() {
+                s.spk_vmic = !s.spk_vmic;
+            }
+        });
+    });
+    ui.add_space(8.0);
+    speak_viz(ui, &p, sh, 76.0);
+    ui.add_space(10.0);
+    // ---------- текст: Enter озвучує, Shift+Enter новий рядок
+    let id = egui::Id::new("spk-float-text");
+    let mut text: String = ui.data_mut(|d| d.get_temp(id).unwrap_or_default());
+    let focused = ui.memory(|m| m.has_focus(id));
+    let enter = focused && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+    let listen_key = focused && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
+    let r = ui.add(egui::TextEdit::multiline(&mut text).id(id).hint_text(t("spk.float_ph")).desired_rows(2)
+        .desired_width(f32::INFINITY).font(egui::FontId::proportional(15.0)));
+    let focus_key = egui::Id::new("spk-focus-once");
+    if ctx.cumulative_pass_nr() < 2 || ctx.data_mut(|d| d.remove_temp::<bool>(focus_key)).unwrap_or(false) { r.request_focus(); }
+    let mut go: Option<(String, bool)> = None;
+    if enter { go = Some((text.trim().to_string(), false)); }
+    if listen_key { go = Some((text.trim().to_string(), true)); }
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        if button(ui, &p, Some(Icon::Speaker), t("spk.say"), 1, 140.0, 36.0).on_hover_text("Enter").clicked() {
+            go = Some((text.trim().to_string(), false));
+        }
+        if button(ui, &p, Some(Icon::Headphones), t("spk.listen"), 0, 0.0, 36.0).on_hover_text(t("spk.listen_tip")).clicked() {
+            go = Some((text.trim().to_string(), true));
+        }
+        if button(ui, &p, Some(Icon::Stop), t("spk.stop"), 0, 0.0, 36.0).clicked() {
+            sh.speaker.stop();
+        }
+        // повтор останнього, що прозвучало
+        let last = sh.speaker.blocks.lock().unwrap().iter().rev().find(|b| b.pcm.is_some() && b.state == State::Done).map(|b| b.id);
+        if let Some(id) = last {
+            if icon_button(ui, &p, Icon::Refresh, 36.0, false, t("spk.replay_tip")).clicked() {
+                if let Ok(o) = speak_opts(sh, &s, false) { sh.speaker.replay(id, o); }
+            }
+        }
+    });
+    // ---------- швидкі фрази
+    if !s.spk_quick.is_empty() {
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+            for q in s.spk_quick.iter().take(10) {
+                let short: String = if q.chars().count() > 28 { format!("{}…", q.chars().take(27).collect::<String>()) } else { q.clone() };
+                let r = ui.add(egui::Button::new(egui::RichText::new(short).font(ui_font(12.0))).small()).on_hover_text(q);
+                if r.clicked() { go = Some((q.clone(), false)); }
+                if r.secondary_clicked() { go = Some((q.clone(), true)); }
+            }
+        });
+    }
+    // ---------- нещодавні: повтор без нового запиту
+    let recent: Vec<(u64, String)> = {
+        let b = sh.speaker.blocks.lock().unwrap();
+        let mut seen = std::collections::HashSet::new();
+        b.iter().rev().filter(|x| x.pcm.is_some() && x.state == State::Done && !x.listen_only)
+            .filter(|x| seen.insert(x.text.clone())).take(3).map(|x| (x.id, x.text.clone())).collect()
+    };
+    if !recent.is_empty() {
+        ui.add_space(8.0);
+        hrule(ui, &p);
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new(t("spk.recent")).font(semibold(11.5)).color(p.text3));
+        for (id, txt) in recent {
+            ui.horizontal(|ui| {
+                let w = ui.available_width() - 40.0;
+                ui.scope(|ui| {
+                    ui.set_width(w);
+                    ui.add(egui::Label::new(egui::RichText::new(&txt).font(ui_font(12.5)).color(p.text2)).truncate());
+                });
+                if icon_button(ui, &p, Icon::Refresh, 30.0, false, t("spk.replay_tip")).clicked() {
+                    if let Ok(o) = speak_opts(sh, &s, false) { sh.speaker.replay(id, o); }
+                }
+            });
+        }
+    }
+    if let Some((txt, listen)) = go.filter(|(x, _)| !x.is_empty()) {
+        if say(sh, &s, &txt, listen) && txt == text.trim() { text.clear(); }
+        r.request_focus();
+    }
+    ui.data_mut(|d| d.insert_temp(id, text));
 }

@@ -111,7 +111,7 @@ pub fn caps(text: &str, p: &Pal) -> RichText {
 pub enum Icon {
     Play, Stop, Pause, Swap, Speaker, Mute, Subtitles, Panel, Key, Mic, Clock, Document, List, Folder,
     Export, Plus, Close, External, Contrast, Grip, Rotate, Refresh, Plug, Tone, ChevronDown, ChevronRight, MicOff, Duplex,
-    Keyboard, Headphones, Search, Wave, Pill,
+    Keyboard, Headphones, Search, Wave, Pill, More,
 }
 
 fn arc(c: Pos2, r: f32, a0: f32, a1: f32, n: usize) -> Vec<Pos2> {
@@ -254,6 +254,9 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, col: Color32)
             poly(arc(p(8.0, 9.0), 5.5 * s, std::f32::consts::PI, 2.0 * std::f32::consts::PI, 14));
             painter.rect_filled(Rect::from_min_max(p(1.8, 8.6), p(4.6, 13.6)), 1.0 * s, col);
             painter.rect_filled(Rect::from_min_max(p(11.4, 8.6), p(14.2, 13.6)), 1.0 * s, col);
+        }
+        Icon::More => {
+            for x in [3.5, 8.0, 12.5] { painter.circle_filled(p(x, 8.0), 1.4 * s, col); }
         }
         Icon::Search => {
             painter.circle_stroke(p(7.0, 7.0), 4.5 * s, st);

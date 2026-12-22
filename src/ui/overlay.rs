@@ -202,6 +202,14 @@ fn overlay_frame(ctx: &egui::Context, shared: &Arc<Shared>, fonts: &[String]) {
                     live.pacer[i].flush(&cfg);
                 }
                 if let Some(c) = live.pacer[i].tick(now, &cfg) { cue[i].push(c); }
+                // запасний шлях: рецензент (чи черга блоків) мовчить, а свіжий текст є. Показуємо його як є,
+                // щоб субтитри не зникали, коли рецензент відстає чи не працює (і коли накладку ввімкнули посеред мовлення)
+                let wait = if live.sub_mode == "reviewed" { s.rev_delay_s.max(0.0) + 8.0 } else { 4.0 };
+                if cue[i].is_empty() && !live.pacer[i].has_tail()
+                    && live.cue_last_push[i].elapsed().as_secs_f32() > wait
+                    && live.ov_last_update.elapsed().as_secs_f32() < 8.0 {
+                    if let Some(last) = live.ov_lines[i].back() { cue[i].push(last.clone()); }
+                }
             }
             (cue, [String::new(), String::new()], live.captions)
         } else {
@@ -228,8 +236,9 @@ fn overlay_frame(ctx: &egui::Context, shared: &Arc<Shared>, fonts: &[String]) {
         let painter = ui.painter();
         let pad = s.overlay_padding;
         let r = s.overlay_outline_px.clamp(0.0, 8.0);
-        if s.overlay_bg_alpha > 0.0 {
-            painter.rect_filled(rect, 0.0, rgba(&s.overlay_bg, s.overlay_bg_alpha));
+        // без тексту не малюємо й тло: порожній чорний прямокутник лише заважає
+        if s.overlay_bg_alpha > 0.0 && !blocks.is_empty() {
+            painter.rect_filled(rect, 8.0, rgba(&s.overlay_bg, s.overlay_bg_alpha));
         }
         let x = match s.overlay_align.as_str() {
             "left" => rect.left() + pad + r,
@@ -328,7 +337,17 @@ fn overlay_frame(ctx: &egui::Context, shared: &Arc<Shared>, fonts: &[String]) {
             g.overlay_x = ((monitor.x - width) / 2.0).max(0.0);
             g.overlay_y = monitor.y - 90.0;
         }
-        let want = Pos2::new(g.overlay_x, (g.overlay_y - height).max(0.0));
+        // пігулка внизу екрана: субтитри стають над нею, а не поверх (якщо вони в тій самій смузі)
+        let mut bottom = g.overlay_y;
+        if g.pill_enabled && g.pill_y > 0.0 && !super::pill::hidden() {
+            let ph: f32 = ctx.data(|d| d.get_temp(egui::Id::new("pill-height"))).unwrap_or(52.0);
+            let pill_top = g.pill_y - ph - 10.0;
+            let overlaps_x = g.overlay_x < g.pill_x + 300.0 && g.overlay_x + width > g.pill_x - 300.0;
+            if overlaps_x && bottom > pill_top && bottom - height < g.pill_y {
+                bottom = pill_top;
+            }
+        }
+        let want = Pos2::new(g.overlay_x, (bottom - height).max(0.0));
         if !pointer_down {
             send_if_changed(ctx, "ov-pos", want.to_vec2(), ViewportCommand::OuterPosition(want));
         }

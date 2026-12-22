@@ -15,7 +15,20 @@ All notable changes to STRILA are documented here. The format follows
   a screen or projector in the app's style. Broker address, topic, channel, text size and layout are kept in the
   browser; the page connects through the broker's WebSocket port.
 
+- **Subtitles page on GitHub Pages**: the same page is published with the repository's GitHub Pages, so a screen or
+  projector only needs the link; settings stay in that browser.
+
 ### Changed
+- **The pill shows and controls everything**: what is running (translation, conversation, captions or meeting
+  recording) with its languages, how long it has run and what it costs so far, a pulsing state light and a sound wave
+  that follows the level, and buttons to pause, stop, type to speak and open the menu. Hovering a button names it
+  inside the pill. At rest the pill opens into a Start button when the mouse is over it.
+- **Type to speak lives in the pill**: the keyboard button (or Ctrl+Shift+Y) opens the card right above the pill
+  instead of a separate window; the old floating panel is replaced by the pill (the toolbar switch now shows or hides
+  the pill).
+- **Subtitles no longer hide or go blank**: the subtitle window moves above the pill instead of covering it; when the
+  reviewer or the block queue falls behind, the latest line is shown as is, and an empty subtitle window no longer
+  draws a black box.
 - **Daily TTS limit explained and worked around**: on the paid Tier 1 Google allows 100 requests a day for each TTS
   model, whatever is paid. When one model runs out, voicing continues with the other (Flash and Flash Lite have
   separate limits) instead of stopping, and the message says when the limit resets. Grouped requests now take up to
