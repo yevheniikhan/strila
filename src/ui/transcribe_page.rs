@@ -180,6 +180,7 @@ impl App {
             row(ui, p, t("vt.tts_engine"), |ui| segmented(ui, p, &mut s.trn_tts_engine, &eng, None));
         }
         if s.trn_dub && media && s.trn_tts_engine == "local" {
+            self.local_tts_installer(ui, p, s);
             self.local_server(ui, p, "tts", &mut s.local_tts_url, &mut s.local_tts_model, Some(&mut s.local_tts_voice));
             hint(ui, p, t("vt.local_tts_hint"));
         }
@@ -306,6 +307,87 @@ impl App {
         hint(ui, p, t("vt.cost_limit_hint"));
         hint(ui, p, t("vt.price_note"));
         ui.add_space(8.0);
+    }
+
+    /// Власна локальна озвучка: вибір рушія, встановлення в один клік, запуск і стан сервера.
+    fn local_tts_installer(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings) {
+        use crate::localtts as lt;
+        let eng: Vec<(&str, String)> = lt::ENGINES.iter().map(|e| (e.id, e.name.to_string())).collect();
+        row(ui, p, t("ltts.engine"), |ui| segmented(ui, p, &mut s.local_tts_engine, &eng, None));
+        let e = lt::engine(&s.local_tts_engine);
+        hint(ui, p, t(if e.id == "omnivoice" { "ltts.about_omni" } else { "ltts.about_piper" }));
+        let busy = self.ltts_busy.load(Ordering::Relaxed);
+        let installed = lt::installed(e.id);
+        let running = lt::running().as_deref() == Some(e.id);
+        // стан: не встановлено / встановлено / вантажить модель / готовий
+        let status = if busy {
+            t("ltts.installing").to_string()
+        } else if !installed {
+            t("ltts.not_installed").to_string()
+        } else if running {
+            match lt::health() {
+                Ok((true, dev)) => tf("ltts.ready", &[&dev]),
+                Ok((false, _)) => { ui.ctx().request_repaint_after(std::time::Duration::from_secs(2)); t("ltts.loading").to_string() }
+                Err(err) if err.contains("onnect") || err.contains("refused") => { ui.ctx().request_repaint_after(std::time::Duration::from_secs(2)); t("ltts.starting").to_string() }
+                Err(err) => tf("ltts.failed", &[&err]),
+            }
+        } else {
+            t("ltts.installed").to_string()
+        };
+        row(ui, p, t("ltts.status"), |ui| { ui.label(RichText::new(status).font(ui_font(12.5)).color(p.text2)); });
+        row(ui, p, "", |ui| {
+            if busy {
+                if button(ui, p, Some(Icon::Stop), t("trn.cancel"), 0, 0.0, 26.0).clicked() {
+                    self.ltts_cancel.store(true, Ordering::Relaxed);
+                }
+            } else {
+                let label = if installed { t("ltts.reinstall") } else { t("ltts.install") };
+                if button(ui, p, Some(Icon::Export), label, if installed { 0 } else { 1 }, 0.0, 26.0).clicked() {
+                    let (busy, logv, cancel, id) = (self.ltts_busy.clone(), self.ltts_log.clone(), self.ltts_cancel.clone(), e.id);
+                    busy.store(true, Ordering::Relaxed);
+                    cancel.store(false, Ordering::Relaxed);
+                    logv.lock().unwrap().clear();
+                    let ctx = ui.ctx().clone();
+                    std::thread::spawn(move || {
+                        let push = |l: String| {
+                            let mut g = logv.lock().unwrap();
+                            g.push(l);
+                            let n = g.len();
+                            if n > 200 { g.drain(..n - 200); }
+                            ctx.request_repaint();
+                        };
+                        let r = lt::install(id, &push, &cancel).and_then(|_| lt::start(id));
+                        push(match r { Ok(()) => t("ltts.done").to_string(), Err(e) => tf("ltts.failed", &[&e]) });
+                        busy.store(false, Ordering::Relaxed);
+                    });
+                }
+                if installed {
+                    if running {
+                        if button(ui, p, Some(Icon::Stop), t("ltts.stop"), 0, 0.0, 26.0).clicked() { lt::stop(); }
+                    } else if button(ui, p, Some(Icon::Play), t("ltts.start"), 0, 0.0, 26.0).clicked() {
+                        if let Err(err) = lt::start(e.id) { self.sh.status(err, crate::gemini::Level::Warn); }
+                    }
+                    if !lt::is_managed(&s.local_tts_url) || s.local_tts_model != e.id {
+                        if button(ui, p, Some(Icon::Plug), t("ltts.use"), 1, 0.0, 26.0).clicked() {
+                            s.local_tts_url = lt::url();
+                            s.local_tts_model = e.id.to_string();
+                            s.local_tts_voice = e.voice.to_string();
+                        }
+                    }
+                    if button(ui, p, Some(Icon::Folder), t("ltts.voices"), 0, 0.0, 26.0).on_hover_text(t("ltts.voices_tip")).clicked() {
+                        let _ = open::that(lt::ensure_voices_dir(e.id));
+                    }
+                }
+            }
+        });
+        let logv = self.ltts_log.lock().unwrap();
+        if !logv.is_empty() {
+            let tail: Vec<String> = logv.iter().rev().take(4).rev().cloned().collect();
+            for l in tail {
+                ui.label(RichText::new(l.chars().take(140).collect::<String>()).font(mono(10.5)).color(p.text3));
+            }
+            if busy { ui.ctx().request_repaint_after(std::time::Duration::from_millis(500)); }
+        }
     }
 
     /// Адреса й модель локального OpenAI-сумісного сервера з перевіркою з'єднання.

@@ -1189,6 +1189,13 @@ fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
                     }
                     ctx.step("tts", crate::vtx::StepState::Running);
                     ctx.stage(t("trn.st_tts").into(), 0.9);
+                    // власний локальний сервер: запустити й дочекатися моделі (перший раз вона завантажується)
+                    if dub_opts.engine == "local" && crate::localtts::is_managed(&dub_opts.local_url) {
+                        let id = crate::localtts::engine(&dub_opts.local_model).id;
+                        crate::localtts::wait_ready(id, std::time::Duration::from_secs(40 * 60), ctx.cancel,
+                            &|s| ctx.stage_quiet(tf("ltts.waiting", &[&format!("{}:{:02}", s / 60, s % 60)]), 0.9))
+                            .map_err(|e| tf("ltts.failed", &[&e]))?;
+                    }
                     let wav = tmp.join(format!("dub_{tgt}.wav"));
                     let n = translated.segments.len();
                     let (_, tts_failed, tts_reason) = crate::dub::synthesize(&client, &dub_opts, &translated, &wav, &tmp.join("tts"),

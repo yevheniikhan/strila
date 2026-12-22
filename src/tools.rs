@@ -84,7 +84,7 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
-fn get_bytes(url: &str, progress: &dyn Fn(u64, u64)) -> Result<Vec<u8>, String> {
+pub(crate) fn get_bytes(url: &str, progress: &dyn Fn(u64, u64)) -> Result<Vec<u8>, String> {
     let r = agent().get(url).call().map_err(|e| format!("{url}: {e}"))?;
     let total: u64 = r.header("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut buf = Vec::with_capacity(total as usize);
@@ -111,7 +111,7 @@ pub fn checksum_for(sums: &str, name: &str) -> Option<String> {
     })
 }
 
-fn sha256_hex(b: &[u8]) -> String {
+pub(crate) fn sha256_hex(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
 

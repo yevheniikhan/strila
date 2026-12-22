@@ -176,6 +176,8 @@ pub struct Settings {
     pub local_llm_url: String,
     pub local_llm_model: String,
     pub local_tts_url: String,
+    /// рушій власного локального сервера озвучки (omnivoice | piper)
+    pub local_tts_engine: String,
     pub local_tts_model: String,
     pub local_tts_voice: String,
     /// межа вартості перекладу відео (USD), понад яку завдання чекає на підтвердження; 0 = не питати
@@ -461,6 +463,7 @@ impl Default for Settings {
             local_llm_url: "http://localhost:11434/v1".into(),
             local_llm_model: "translategemma:12b".into(),
             local_tts_url: "http://127.0.0.1:1919/v1".into(),
+            local_tts_engine: "omnivoice".into(),
             local_tts_model: "zonos3".into(),
             local_tts_voice: String::new(),
             trn_cost_limit: 1.0,

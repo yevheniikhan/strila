@@ -114,6 +114,10 @@ pub struct App {
     key_check: Arc<std::sync::Mutex<Option<String>>>,
     /// перелік моделей і голосів локальних серверів
     local_probe: Arc<std::sync::Mutex<Option<String>>>,
+    /// встановлення локальної озвучки: зайнято, журнал, скасування
+    ltts_busy: Arc<std::sync::atomic::AtomicBool>,
+    ltts_log: Arc<std::sync::Mutex<Vec<String>>>,
+    ltts_cancel: Arc<std::sync::atomic::AtomicBool>,
     /// перезапуск з етапу, щойно поточне завдання зупиниться
     trn_pending_restart: Option<String>,
     /// відкрите вікно журналу етапу
@@ -174,7 +178,7 @@ impl App {
             trn_job: Default::default(), tool_msg: Default::default(), tool_busy: Default::default(), tool_versions: None,
             wh_catalog: Default::default(), dl_cancel: Default::default(), purge_confirm: false, upd: Default::default(),
             gloss_from_text: false, gloss_result: Default::default(), duck_test: Default::default(),
-            mqtt_password, mqtt2_password, key_check: Default::default(), local_probe: Default::default(), key_session_prev: false, trn_pending_restart: None, trn_log_step: None,
+            mqtt_password, mqtt2_password, key_check: Default::default(), local_probe: Default::default(), ltts_busy: Default::default(), ltts_log: Default::default(), ltts_cancel: Default::default(), key_session_prev: false, trn_pending_restart: None, trn_log_step: None,
             dx: Default::default(), dx_session: None,
         };
         app.key_session_prev = app.sh.settings.lock().unwrap().key_session_only;
@@ -1828,6 +1832,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.sh.stop();
+        crate::localtts::stop();
         let t0 = std::time::Instant::now();
         while self.sh.is_running() && t0.elapsed() < Duration::from_secs(6) {
             std::thread::sleep(Duration::from_millis(50));

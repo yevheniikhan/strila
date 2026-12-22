@@ -5,7 +5,18 @@ All notable changes to STRILA are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.8.7-beta] - 2026-12-21
+## [0.8.7-beta] - 2026-12-22
+
+### Added
+- **Local speech in one click** (Transcription → dubbing → Local server): STRILA installs and runs its own local
+  speech server, so dubbing works without Google's request limits and without sending the text anywhere.
+  Two engines to choose from:
+  - **OmniVoice** (k2-fsa, Apache 2.0): 600+ languages including Ukrainian, voice cloning. Best with an NVIDIA
+    graphics card or a Mac with Apple Silicon; about 3–6 GB to download. Ready voices Olena, Iryna, Andrii and
+    Taras keep the same timbre through the whole video; your own voice is added as a 5–15 s WAV in the voices folder.
+  - **Piper** with the Ukrainian voices tetiana, mykyta and lada: fast on any CPU, about 200 MB.
+  The installer fetches uv (Astral's Python manager, SHA-256 checked), Python 3.12, PyTorch for the graphics card
+  if there is one, and the model. The server starts by itself when a dubbing job needs it and stops with the app.
 
 ### Changed
 - **Several phrases per speech request** (Transcription → dubbing, on by default): neighbouring phrases of one voice,
