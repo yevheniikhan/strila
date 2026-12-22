@@ -15,6 +15,7 @@ pub mod genai;
 pub mod i18n;
 pub mod livedub;
 pub mod livetx;
+pub mod mcp;
 pub mod localtts;
 pub mod logging;
 pub mod meeting;

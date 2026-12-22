@@ -60,6 +60,8 @@ pub fn default_output_dir() -> PathBuf {
 pub struct Settings {
     // інтерфейс
     pub ui_lang: String,
+    /// ділитися живим транскриптом із MCP-сервером strila-mcp (локальний файл знімка)
+    pub mcp_live: bool,
     pub dark_theme: bool,
     /// плаваючий віджет-пігулка внизу екрана (стан, рівень звуку, меню)
     pub pill_enabled: bool,
@@ -382,6 +384,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             ui_lang: "uk".into(),
+            mcp_live: true,
             dark_theme: true,
             pill_enabled: true,
             live_mode: "translate".into(),

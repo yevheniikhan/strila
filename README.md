@@ -114,6 +114,15 @@ SHA-256, оновлюються й видаляються на тій самій
 STRILA може працювати як сервіс: вузли в Docker заходять у Zoom і перекладають у мовні канали, а керують ними
 з телефона через панель на Cloudflare. Опис і налаштування: [STRILA як сервіс](docs/uk/remote-service.md).
 
+## Робота з ШІ через MCP
+
+Поруч із програмою лежить `strila-mcp`, сервер [MCP](https://modelcontextprotocol.io) для Claude Desktop, Claude Code
+та інших клієнтів. Він дає ШІ-асистенту читати збережені переклади, наради, субтитри й транскрипти, шукати в них і
+стежити за розмовою, що йде просто зараз: попросіть швидкий підсумок, «що я пропустив за 5 хвилин», рішення й
+завдання або короткі відповіді, які можна надрукувати в «Написати й озвучити». Сервер лише читає дані на цьому
+комп'ютері. Підключення: Налаштування › Підключення › MCP, кнопки копіюють конфіг для Claude Desktop або команду
+`claude mcp add` для Claude Code. Докладно: [docs/uk/mcp.md](docs/uk/mcp.md).
+
 ## Гарячі клавіші
 
 | Клавіша | Дія |
@@ -131,7 +140,7 @@ STRILA може працювати як сервіс: вузли в Docker за�
 
 Звук іде лише в Google: у Gemini API або у ваш проєкт Google Cloud (або лишається на комп'ютері з локальними
 моделями). Ключі зберігаються в Диспетчері облікових даних Windows (запасний файл шифрується DPAPI) або лише в
-пам'яті, маскуються в журналах і не передаються стороннім програмам і локальним серверам. Записи діалогів лишаються на вашому комп'ютері. Записуйте учасників
+пам'яті, маскуються в журналах і не передаються стороннім програмам і локальним серверам. Записи діалогів лишаються на вашому комп'ютері; `strila-mcp` віддає їх лише клієнтові MCP, якого ви самі підключили. Записуйте учасників
 лише з їхньої згоди.
 
 ## Документація
@@ -140,6 +149,7 @@ STRILA може працювати як сервіс: вузли в Docker за�
   Zoom, Meet і Webex, субтитри, діалоги, усунення проблем.
 - [Транскрипція, підсумки, озвучка](docs/uk/transcription.md).
 - [STRILA як сервіс](docs/uk/remote-service.md).
+- [MCP: історія й живий транскрипт для ШІ](docs/uk/mcp.md) і [MCP for AI assistants](docs/en/mcp.md).
 - [Architecture](docs/architecture.md) і [Building from source](docs/building.md).
 - [CHANGELOG](CHANGELOG.md): історія версій.
 
@@ -195,6 +205,11 @@ server; Economy; Standard; Premium with Gemini 4 Carbon, a glossary review pause
 original speakers), builds a glossary of the video's own terms first, shows every step with its model and live
 progress, and pauses for confirmation above a spending limit. API keys live in Windows Credential Manager, a
 DPAPI-encrypted file or memory only, and are never passed to other programs or local servers.
+
+`strila-mcp`, shipped next to the app, is an MCP server for Claude Desktop, Claude Code and other clients. It gives an
+AI assistant read-only access to saved translations, meetings, captions and transcripts and to the conversation
+running now, with ready prompts for a quick summary, "what did I miss", action items and reply ideas to type into
+type-to-speak. See [docs/en/mcp.md](docs/en/mcp.md).
 
 ![STRILA subtitles settings, light theme](docs/images/subtitles-light-en.png)
 

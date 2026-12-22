@@ -42,6 +42,7 @@ enum Cmd {
 const SECTIONS: &[(Page, &str, &str)] = &[
     (Page::Connection, "conn-method", "conn.method"), (Page::Connection, "conn-key", "conn.gemini_key"),
     (Page::Connection, "conn-model", "conn.model"), (Page::Connection, "conn-instr", "instr.title"),
+    (Page::Connection, "conn-mcp", "mcp.title"),
     (Page::Audio, "aud-src", "aud.source"), (Page::Audio, "aud-pass", "pass.title"), (Page::Audio, "aud-out", "aud.voice"),
     (Page::Audio, "aud-rev", "aud.reverse"), (Page::Audio, "aud-vmic", "vmic.title"), (Page::Audio, "aud-eco", "aud.economy"),
     (Page::Subtitles, "sub-mode", "sm.h"), (Page::Subtitles, "sub-style", "sub.style"), (Page::Subtitles, "sub-text", "sub.text"),

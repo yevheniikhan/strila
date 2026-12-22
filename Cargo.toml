@@ -21,6 +21,10 @@ required-features = ["gui"]
 name = "strila-node"
 path = "src/bin/strila-node.rs"
 
+[[bin]]
+name = "strila-mcp"
+path = "src/bin/strila-mcp.rs"
+
 [features]
 default = ["gui", "voice-removal", "whisper"]
 # прибирання голосу оригіналу наживо (DeepFilterNet 3, модель вбудована в exe)

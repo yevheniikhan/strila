@@ -5,6 +5,12 @@ All notable changes to STRILA are documented here. The format follows
 
 ## [Unreleased]
 
+### MCP: history and live transcript for AI assistants
+- New `strila-mcp` server (next to `strila.exe`, and inside `STRILA.app/Contents/MacOS`) lets Claude Desktop, Claude Code and other MCP clients read STRILA data. It is read-only and local.
+- Tools: `get_live` (the session running now, original and translation, last N minutes or only new lines), `list_sessions`, `read_session`, `search_history` (all saved translations, meetings, captions, transcripts and summaries).
+- Prompts for quick work with the live conversation: `quick_summary`, `catch_up` (what did I miss), `action_items`, `reply_ideas` (short replies to type into type-to-speak) and `session_summary`.
+- Settings › Connection › MCP: switch for sharing the live transcript, and buttons that copy the Claude Desktop config or the Claude Code command.
+
 ### Added
 - **Voicing with Gemini Live Translate** (Transcription → dubbing → Live Translate): the video's sound is streamed into
   live translation sessions, four at a time, in parts of about eight minutes cut at pauses. The translated speech comes

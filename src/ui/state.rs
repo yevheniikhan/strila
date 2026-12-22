@@ -9,7 +9,7 @@ use crate::transcript::DialogueStore;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use chrono::NaiveDateTime;
 use crate::schedule::{self, Due};
 
@@ -932,15 +932,75 @@ pub fn spawn_pump_rev(shared: Arc<Shared>, rx: std::sync::mpsc::Receiver<UiEvent
 }
 
 /// Потік таймера: раз на секунду перевіряє автозапуск і автозупинку перекладу.
+/// Знімок живого транскрипту для MCP-сервера (strila-mcp): пишеться щосекунди, коли щось змінилося,
+/// і щонайменше раз на 5 с, поки сесія йде, щоб клієнт бачив, що вона жива.
+#[derive(Default)]
+struct LivePublisher {
+    sig: u64,
+    last: Option<Instant>,
+    was_on: bool,
+}
+
+impl LivePublisher {
+    fn tick(&mut self, shared: &Arc<Shared>, s: &Settings) {
+        use std::hash::{Hash, Hasher};
+        let path = crate::mcp::live_path();
+        if !s.mcp_live {
+            if self.was_on { let _ = std::fs::remove_file(&path); self.was_on = false; }
+            return;
+        }
+        let job = shared.active_job();
+        let snap = {
+            let live = shared.live.lock().unwrap();
+            let meeting = job == "meeting" || (job.is_empty() && live.meeting_view);
+            let channels = if meeting { [t("meet.others").to_string(), t("meet.me").to_string()] }
+                           else { [s.source_lang.to_uppercase(), s.target_lang.to_uppercase()] };
+            // обидва канали в один потік за часом; подія (без часу) бере час попереднього рядка свого каналу,
+            // а однакові події, додані в обидва канали, лишаються один раз
+            let mut keyed: Vec<(String, u8, usize, crate::mcp::LiveLine)> = vec![];
+            for ch in 0..2 {
+                let mut key = String::new();
+                for (n, l) in live.lines[ch].iter().rev().take(1500).collect::<Vec<_>>().into_iter().rev().enumerate() {
+                    if !l.time.is_empty() { key = l.time.clone(); }
+                    if l.event && ch == 1 { continue; }
+                    keyed.push((key.clone(), ch as u8, n, crate::mcp::LiveLine { ch: ch as u8, time: l.time.clone(), lang: l.lang.clone(), text: l.text.clone(), event: l.event }));
+                }
+            }
+            keyed.sort_by(|a, b| (&a.0, a.1, a.2).cmp(&(&b.0, b.1, b.2)));
+            let lines: Vec<crate::mcp::LiveLine> = keyed.into_iter().map(|k| k.3).collect();
+            crate::mcp::LiveSnapshot {
+                updated: 0.0, job: job.to_string(), running: !job.is_empty(),
+                direction: if meeting { String::new() } else { format!("{} → {}", s.source_lang.to_uppercase(), s.target_lang.to_uppercase()) },
+                channels, partial: live.partial.clone(), lines,
+            }
+        };
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&snap.job, snap.running, snap.lines.len(), snap.lines.last().map(|l| &l.text), &snap.partial).hash(&mut h);
+        let sig = h.finish();
+        let stale = self.last.is_none_or(|t| t.elapsed() >= Duration::from_secs(5));
+        if sig == self.sig && !(snap.running && stale) { return; }
+        if snap.lines.is_empty() && !snap.running && !self.was_on { return; }
+        let mut snap = snap;
+        snap.updated = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        if crate::mcp::write_live(&path, &snap).is_ok() {
+            self.sig = sig;
+            self.last = Some(Instant::now());
+            self.was_on = true;
+        }
+    }
+}
+
 pub fn spawn_timer(shared: Arc<Shared>) {
     std::thread::Builder::new().name("timer".into()).spawn(move || {
         let mut armed: Option<NaiveDateTime> = None;
         let mut sig = String::new();
         let mut warned_for: Option<NaiveDateTime> = None;
+        let mut live_pub = LivePublisher::default();
         loop {
             std::thread::sleep(std::time::Duration::from_millis(1000));
             let now = chrono::Local::now().naive_local();
             let s = shared.settings.lock().unwrap().clone();
+            live_pub.tick(&shared, &s);
 
             // автозапуск
             let new_sig = format!("{}|{}|{}", s.timer_start_enabled, s.timer_start_at.trim(), s.timer_start_repeat);

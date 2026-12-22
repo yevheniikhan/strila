@@ -75,6 +75,7 @@ jobs:
           $name = "strila-${{ steps.ver.outputs.version }}-windows-x64"
           New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
           Copy-Item target/release/strila.exe "dist/$name/"
+          Copy-Item target/release/strila-mcp.exe "dist/$name/"
           # якщо ONNX Runtime під'єднано динамічно, його DLL має лежати поруч з exe
           foreach ($dll in "DirectML.dll", "onnxruntime.dll", "onnxruntime_providers_shared.dll") {
             $f = Get-ChildItem target/release -Recurse -Filter $dll -ErrorAction SilentlyContinue |
@@ -154,6 +155,7 @@ jobs:
           app="dist/$name/STRILA.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           cp target/release/strila "$app/Contents/MacOS/strila"
+          cp target/release/strila-mcp "$app/Contents/MacOS/strila-mcp"
           sed "s/__VERSION__/$v/g" installer/macos/Info.plist > "$app/Contents/Info.plist"
           # піктограма з strila.ico (якщо sips її прочитає)
           if sips -s format png assets/strila.ico --out icon.png >/dev/null 2>&1; then

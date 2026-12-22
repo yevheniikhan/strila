@@ -1020,6 +1020,33 @@ impl App {
             self.instructions_section(ui, p, &mut s);
             ui.add_space(8.0);
         }
+        if section_header(ui, p, "conn-mcp", t("mcp.title"), false) {
+            ui.add_space(6.0);
+            hint(ui, p, t("mcp.about"));
+            row(ui, p, "", |ui| ui.checkbox(&mut s.mcp_live, t("mcp.live")));
+            hint(ui, p, t("mcp.live_hint"));
+            let cmd = crate::mcp::server_command();
+            if !cmd.is_file() {
+                ui.label(RichText::new(t("mcp.missing")).font(ui_font(11.5)).color(p.warn));
+            }
+            ui.add_space(4.0);
+            row(ui, p, t("mcp.command"), |ui| {
+                ui.add(egui::Label::new(RichText::new(cmd.display().to_string()).font(mono(11.5)).color(p.text2)).truncate());
+            });
+            ui.horizontal(|ui| {
+                if button(ui, p, Some(Icon::Plug), t("mcp.copy_desktop"), 0, 0.0, 28.0).on_hover_text(t("mcp.copy_desktop_tip")).clicked() {
+                    ui.ctx().copy_text(crate::mcp::desktop_config());
+                    self.sh.status(t("mcp.copied").into(), Level::Ok);
+                }
+                if button(ui, p, Some(Icon::Keyboard), t("mcp.copy_code"), 0, 0.0, 28.0).clicked() {
+                    ui.ctx().copy_text(crate::mcp::claude_code_command());
+                    self.sh.status(t("mcp.copied").into(), Level::Ok);
+                }
+            });
+            ui.add_space(4.0);
+            hint(ui, p, t("mcp.tools"));
+            ui.add_space(8.0);
+        }
         *self.sh.settings.lock().unwrap() = s;
     }
 
