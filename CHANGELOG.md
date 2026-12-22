@@ -5,6 +5,28 @@ All notable changes to STRILA are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0-beta] - 2026-12-22
+
+### Added
+- **Pill widget** (on by default): a small floating bar at the bottom of the screen, in the spirit of Wispr Flow's Flow
+  Bar. At rest it is a thin line; while STRILA works it shows what is happening (listening, speaking, preparing a
+  voice, paused), a sound wave that follows the level and the languages. A click shows the latest line of translation
+  above it, a right-click opens a menu (start or stop, pause, swap languages, live text, type to speak, hide for an
+  hour, turn off, open STRILA), and it can be dragged anywhere; it remembers where it was left.
+- **Search and commands** (Ctrl+K): one box to start or stop, swap languages, switch any window or mode on and off and
+  open any page by typing a few letters; arrows and Enter work as expected.
+
+### Changed
+- **New main window**: a sidebar on the left, after Granola, with the search box, a large Start live button, the work
+  pages (Live, Transcription, Conversation, Type to speak, Dialogue) and the settings below them, plus a card that
+  shows whether the local voice is installed and running. Work pages open in the middle of the window; settings slide
+  in from the right next to the live transcript, or take the middle when the window is narrow.
+- **Dark theme by default**, with calmer colours, rounded buttons, fields and menus, and softer shadows. The theme
+  switch, the pill switch and the interface language are at the bottom of the sidebar. Existing installations switch
+  to the dark theme once; the light theme stays one click away.
+- **Type to speak window** redrawn: rounded card, larger buttons, and a list of recent phrases that replays one
+  without a new request.
+
 ## [0.8.7-beta] - 2026-12-22
 
 ### Added

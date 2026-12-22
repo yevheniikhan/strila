@@ -27,49 +27,50 @@ pub struct Pal {
 
 impl Pal {
     pub fn new(dark: bool) -> Self {
+        let c = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
         if dark {
             Self {
                 dark,
-                app: Color32::from_rgb(0x1E, 0x1E, 0x1E),
-                panel: Color32::from_rgb(0x25, 0x25, 0x25),
-                surface: Color32::from_rgb(0x19, 0x19, 0x19),
-                raised: Color32::from_rgb(0x32, 0x32, 0x32),
-                hover: Color32::from_rgb(0x3D, 0x3D, 0x3D),
-                pressed: Color32::from_rgb(0x48, 0x48, 0x48),
-                border: Color32::from_rgb(0x44, 0x44, 0x44),
-                divider: Color32::from_rgb(0x33, 0x33, 0x33),
-                text: Color32::from_rgb(0xE8, 0xE8, 0xE8),
-                text2: Color32::from_rgb(0xA6, 0xA6, 0xA6),
-                text3: Color32::from_rgb(0x74, 0x74, 0x74),
-                accent: Color32::from_rgb(0x37, 0x8E, 0xF0),
-                accent_dim: Color32::from_rgb(0x1F, 0x3F, 0x66),
-                reverse: Color32::from_rgb(0xE6, 0x86, 0x19),
-                ok: Color32::from_rgb(0x2D, 0x9D, 0x78),
-                warn: Color32::from_rgb(0xE9, 0xA2, 0x3B),
-                err: Color32::from_rgb(0xE3, 0x48, 0x50),
-                meter_off: Color32::from_rgb(0x2C, 0x2C, 0x2C),
+                app: c(0x14161A),
+                panel: c(0x1A1D22),
+                surface: c(0x111317),
+                raised: c(0x23272E),
+                hover: c(0x2C313A),
+                pressed: c(0x363C46),
+                border: c(0x343A45),
+                divider: c(0x262A31),
+                text: c(0xE8EAEE),
+                text2: c(0xA9B0BC),
+                text3: c(0x7D8593),
+                accent: c(0x4C8DF6),
+                accent_dim: c(0x1D3358),
+                reverse: c(0xE8873A),
+                ok: c(0x3DBE7A),
+                warn: c(0xE9A23B),
+                err: c(0xEF5A5A),
+                meter_off: c(0x262A31),
             }
         } else {
             Self {
                 dark,
-                app: Color32::from_rgb(0xF3, 0xF3, 0xF3),
-                panel: Color32::from_rgb(0xFA, 0xFA, 0xFA),
-                surface: Color32::WHITE,
-                raised: Color32::from_rgb(0xEC, 0xEC, 0xEC),
-                hover: Color32::from_rgb(0xE1, 0xE1, 0xE1),
-                pressed: Color32::from_rgb(0xD4, 0xD4, 0xD4),
-                border: Color32::from_rgb(0xC8, 0xC8, 0xC8),
-                divider: Color32::from_rgb(0xDE, 0xDE, 0xDE),
-                text: Color32::from_rgb(0x1D, 0x1D, 0x1F),
-                text2: Color32::from_rgb(0x5C, 0x5C, 0x60),
-                text3: Color32::from_rgb(0x8E, 0x8E, 0x93),
-                accent: Color32::from_rgb(0x0D, 0x66, 0xD0),
-                accent_dim: Color32::from_rgb(0xD6, 0xE6, 0xFA),
-                reverse: Color32::from_rgb(0xC7, 0x6A, 0x0A),
-                ok: Color32::from_rgb(0x12, 0x80, 0x5C),
-                warn: Color32::from_rgb(0xB5, 0x6E, 0x00),
-                err: Color32::from_rgb(0xC9, 0x25, 0x2D),
-                meter_off: Color32::from_rgb(0xDD, 0xDD, 0xDD),
+                app: c(0xF4F5F7),
+                panel: c(0xFFFFFF),
+                surface: c(0xFFFFFF),
+                raised: c(0xF1F2F5),
+                hover: c(0xE8EBF0),
+                pressed: c(0xDDE1E8),
+                border: c(0xD5DAE1),
+                divider: c(0xE3E6EB),
+                text: c(0x16181D),
+                text2: c(0x4A505C),
+                text3: c(0x6B7280),
+                accent: c(0x1F5FD6),
+                accent_dim: c(0xE8EFFC),
+                reverse: c(0xB4480F),
+                ok: c(0x15803D),
+                warn: c(0xB56E00),
+                err: c(0xC62828),
+                meter_off: c(0xE3E6EB),
             }
         }
     }
@@ -78,6 +79,9 @@ impl Pal {
         if reverse { self.reverse } else { self.accent }
     }
 }
+
+/// Радіус кутів кнопок і полів.
+pub const R: f32 = 8.0;
 
 pub fn ui_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
@@ -107,7 +111,7 @@ pub fn caps(text: &str, p: &Pal) -> RichText {
 pub enum Icon {
     Play, Stop, Pause, Swap, Speaker, Mute, Subtitles, Panel, Key, Mic, Clock, Document, List, Folder,
     Export, Plus, Close, External, Contrast, Grip, Rotate, Refresh, Plug, Tone, ChevronDown, ChevronRight, MicOff, Duplex,
-    Keyboard, Headphones,
+    Keyboard, Headphones, Search, Wave, Pill,
 }
 
 fn arc(c: Pos2, r: f32, a0: f32, a1: f32, n: usize) -> Vec<Pos2> {
@@ -251,6 +255,20 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, col: Color32)
             painter.rect_filled(Rect::from_min_max(p(1.8, 8.6), p(4.6, 13.6)), 1.0 * s, col);
             painter.rect_filled(Rect::from_min_max(p(11.4, 8.6), p(14.2, 13.6)), 1.0 * s, col);
         }
+        Icon::Search => {
+            painter.circle_stroke(p(7.0, 7.0), 4.5 * s, st);
+            line(p(10.3, 10.3), p(14.0, 14.0));
+        }
+        Icon::Wave => {
+            for (x, h) in [(2.5, 2.0), (5.0, 5.0), (7.5, 8.0), (10.0, 4.5), (12.5, 6.5)] {
+                line(p(x, 8.0 - h / 2.0 - 0.5), p(x, 8.0 + h / 2.0 + 0.5));
+            }
+        }
+        Icon::Pill => {
+            painter.rect_stroke(Rect::from_min_max(p(1.5, 5.0), p(14.5, 11.0)), 3.0 * s, st, egui::StrokeKind::Inside);
+            painter.circle_filled(p(4.6, 8.0), 1.3 * s, col);
+            line(p(7.5, 7.0), p(7.5, 9.0)); line(p(9.5, 6.3), p(9.5, 9.7)); line(p(11.5, 7.0), p(11.5, 9.0));
+        }
         Icon::ChevronDown => { poly(vec![p(4.0, 6.0), p(8.0, 10.0), p(12.0, 6.0)]); }
         Icon::ChevronRight => { poly(vec![p(6.0, 4.0), p(10.0, 8.0), p(6.0, 12.0)]); }
     }
@@ -261,8 +279,8 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, col: Color32)
 pub fn icon_button(ui: &mut Ui, p: &Pal, icon: Icon, size: f32, active: bool, tip: &str) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     let painter = ui.painter();
-    let bg = if resp.is_pointer_button_down_on() { p.pressed } else if resp.hovered() { p.hover } else { Color32::TRANSPARENT };
-    painter.rect_filled(rect, 0.0, bg);
+    let bg = if resp.is_pointer_button_down_on() { p.pressed } else if resp.hovered() { p.hover } else if active { p.raised } else { Color32::TRANSPARENT };
+    painter.rect_filled(rect.shrink(2.0), R, bg);
     let col = if active { p.text } else if resp.hovered() { p.text } else { p.text2 };
     paint_icon(painter, rect.shrink(size * 0.25), icon, col);
     resp.on_hover_text(tip)
@@ -287,9 +305,9 @@ pub fn button(ui: &mut Ui, p: &Pal, icon: Option<Icon>, label: &str, variant: u8
         if variant == 0 { p.hover } else { base.gamma_multiply(1.15) }
     } else { base };
     let painter = ui.painter();
-    painter.rect_filled(rect, 0.0, bg);
+    painter.rect_filled(rect, R, bg);
     if variant == 0 {
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
+        painter.rect_stroke(rect, R, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
     }
     let total = galley.size().x + icon_w;
     let x0 = rect.center().x - total / 2.0;
@@ -306,43 +324,45 @@ pub fn toggle(ui: &mut Ui, p: &Pal, icon: Icon, label: &str, on: bool, tip: &str
     let w = galley.size().x + 36.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 32.0), Sense::click());
     let painter = ui.painter();
-    let bg = if resp.is_pointer_button_down_on() { p.pressed } else if resp.hovered() { p.hover } else if on { p.raised } else { Color32::TRANSPARENT };
-    painter.rect_filled(rect, 0.0, bg);
-    let fg = if on { p.text } else { p.text2 };
+    let bg = if resp.is_pointer_button_down_on() { p.pressed } else if on { p.accent_dim } else if resp.hovered() { p.hover } else { Color32::TRANSPARENT };
+    painter.rect_filled(rect, R, bg);
+    let fg = if on { if p.dark { Color32::WHITE } else { p.accent } } else { p.text2 };
     paint_icon(painter, Rect::from_center_size(Pos2::new(rect.left() + 15.0, rect.center().y), Vec2::splat(15.0)), icon, fg);
     painter.galley_with_override_text_color(Pos2::new(rect.left() + 28.0, rect.center().y - galley.size().y / 2.0), galley, fg);
-    if on {
-        painter.rect_filled(Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 2.0), rect.right_bottom()), 0.0, p.accent);
-    }
     resp.on_hover_text(tip)
 }
 
-/// Сегментований вибір (квадратний), повертає true при зміні.
+/// Сегментований вибір: заокруглена доріжка, вибраний сегмент виділено; повертає true при зміні.
 pub fn segmented(ui: &mut Ui, p: &Pal, value: &mut String, options: &[(&str, String)], colours: Option<&[Color32]>) -> bool {
     let mut changed = false;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        let n = options.len();
-        for (i, (code, label)) in options.iter().enumerate() {
-            let sel = value == code;
-            let galley = ui.painter().layout_no_wrap(label.clone(), if sel { semibold(12.5) } else { ui_font(12.5) }, Color32::WHITE);
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 24.0, 28.0), Sense::click());
-            let on_col = colours.and_then(|c| c.get(i).copied()).unwrap_or(p.accent);
-            let bg = if sel { on_col } else if resp.hovered() { p.hover } else { p.raised };
-            let painter = ui.painter();
-            painter.rect_filled(rect, 0.0, bg);
-            painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, if sel { on_col } else { p.border }), egui::StrokeKind::Inside);
-            if i + 1 < n && !sel {
-                painter.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0_f32, p.border));
-            }
-            painter.galley_with_override_text_color(rect.center() - galley.size() / 2.0, galley,
-                                                    if sel { Color32::WHITE } else { p.text2 });
-            if resp.clicked() && !sel {
-                *value = code.to_string();
-                changed = true;
-            }
+    let font = |sel: bool| if sel { semibold(12.5) } else { ui_font(12.5) };
+    let widths: Vec<f32> = options.iter().map(|(code, label)| {
+        ui.painter().layout_no_wrap(label.clone(), font(value == code), Color32::WHITE).size().x + 24.0
+    }).collect();
+    let total = widths.iter().sum::<f32>() + 6.0;
+    let (track, tr) = ui.allocate_exact_size(Vec2::new(total, 32.0), Sense::hover());
+    ui.painter().rect_filled(track, R + 2.0, p.raised);
+    let mut x = track.left() + 3.0;
+    for (i, (code, label)) in options.iter().enumerate() {
+        let sel = value == code;
+        let rect = Rect::from_min_size(Pos2::new(x, track.top() + 3.0), Vec2::new(widths[i], 26.0));
+        x += widths[i];
+        let resp = ui.interact(rect, tr.id.with(i), Sense::click());
+        let on_col = colours.and_then(|c| c.get(i).copied()).unwrap_or(p.accent);
+        let painter = ui.painter();
+        if sel {
+            painter.rect_filled(rect, R, on_col);
+        } else if resp.hovered() {
+            painter.rect_filled(rect, R, p.hover);
         }
-    });
+        let galley = painter.layout_no_wrap(label.clone(), font(sel), Color32::WHITE);
+        painter.galley_with_override_text_color(rect.center() - galley.size() / 2.0, galley,
+                                                if sel { Color32::WHITE } else { p.text2 });
+        if resp.clicked() && !sel {
+            *value = code.to_string();
+            changed = true;
+        }
+    }
     changed
 }
 
@@ -483,4 +503,37 @@ pub fn paint_logo(painter: &egui::Painter, rect: Rect, fill: Color32) {
             painter.add(Shape::convex_polygon(top, fill, Stroke::NONE));
         }
     }
+}
+
+/// Рядок бічної панелі: іконка, назва, необов'язкова підказка праворуч (гаряча клавіша або лічильник).
+pub fn nav_item(ui: &mut Ui, p: &Pal, icon: Icon, label: &str, hint: &str, active: bool) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+    let painter = ui.painter();
+    let bg = if active { p.raised } else if resp.hovered() { p.hover.gamma_multiply(0.7) } else { Color32::TRANSPARENT };
+    painter.rect_filled(rect, R, bg);
+    let fg = if active { p.text } else { p.text2 };
+    paint_icon(painter, Rect::from_center_size(Pos2::new(rect.left() + 18.0, rect.center().y), Vec2::splat(16.0)), icon, if active { p.accent } else { fg });
+    let font = if active { semibold(13.5) } else { ui_font(13.5) };
+    let right = if hint.is_empty() { 0.0 } else {
+        let g = painter.layout_no_wrap(hint.to_string(), mono(11.0), p.text3);
+        let w = g.size().x;
+        painter.galley(Pos2::new(rect.right() - 10.0 - w, rect.center().y - g.size().y / 2.0), g, p.text3);
+        w + 14.0
+    };
+    let max_w = rect.width() - 36.0 - right - 6.0;
+    let mut job = egui::text::LayoutJob::simple_singleline(label.to_string(), font, fg);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(max_w.max(20.0));
+    let g = painter.layout_job(job);
+    painter.galley(Pos2::new(rect.left() + 34.0, rect.center().y - g.size().y / 2.0), g, fg);
+    resp
+}
+
+/// Підпис групи в бічній панелі.
+pub fn nav_group(ui: &mut Ui, p: &Pal, label: &str) {
+    ui.add_space(12.0);
+    ui.horizontal(|ui| {
+        ui.add_space(10.0);
+        ui.label(RichText::new(label).font(semibold(11.5)).color(p.text3));
+    });
+    ui.add_space(2.0);
 }

@@ -1,8 +1,11 @@
-//! Головне вікно STRILA: тулбар, транскрипт у центрі, інспектор налаштувань праворуч, рядок стану внизу.
+//! Головне вікно STRILA: бічна панель з розділами ліворуч, тулбар, транскрипт або робоча сторінка в центрі,
+//! налаштування висуваються праворуч, рядок стану внизу.
 pub mod fonts;
 pub mod overlay;
 pub mod state;
 mod duplex_page;
+mod pill;
+mod shell;
 mod speak_page;
 mod speak_widget;
 mod transcribe_page;
@@ -83,6 +86,9 @@ pub struct App {
     sh: Arc<Shared>,
     fonts: Arc<Vec<String>>,
     insp: Option<Page>,
+    /// робоча сторінка в центрі; None = «Наживо» (транскрипт)
+    main_page: Option<Page>,
+    palette: shell::Palette,
     gemini_key: String,
     vertex_key: String,
     show_key: bool,
@@ -173,7 +179,7 @@ impl App {
         let vertex_key = sh.secrets.get(VERTEX_KEY);
         let need_setup = gemini_key.is_empty() && vertex_key.is_empty() && sh.settings.lock().unwrap().backend == BACKEND_GEMINI_KEY;
         let mut app = Self {
-            sh, fonts, insp: if need_setup { Some(Page::Connection) } else { None },
+            sh, fonts, insp: if need_setup { Some(Page::Connection) } else { None }, main_page: None, palette: Default::default(),
             gemini_key, vertex_key, show_key: false, inputs: vec![], outputs: vec![], applied_theme: None, instr_cache: None, instr_preview: false, instr_preview_rev: false,
             trn_job: Default::default(), tool_msg: Default::default(), tool_busy: Default::default(), tool_versions: None,
             wh_catalog: Default::default(), dl_cancel: Default::default(), purge_confirm: false, upd: Default::default(),
@@ -199,11 +205,14 @@ impl App {
     /// Для знімків екрана: STRILA_DEMO=1, STRILA_PAGE=connection|audio|subtitles|session|dialogue|log
     fn demo_from_env(&mut self) {
         if let Ok(p) = std::env::var("STRILA_PAGE") {
-            self.insp = match p.as_str() {
+            let pg = match p.as_str() {
                 "connection" => Some(Page::Connection), "audio" => Some(Page::Audio), "subtitles" => Some(Page::Subtitles),
                 "session" => Some(Page::Session), "dialogue" => Some(Page::Dialogue), "transcribe" => Some(Page::Transcribe), "duplex" => Some(Page::Duplex), "speak" => Some(Page::Speak),
                 "log" => Some(Page::Log), _ => None,
             };
+            self.insp = None;
+            self.go(pg);
+            if p == "palette" { self.open_palette(); }
         }
         if std::env::var("STRILA_DEMO").is_err() {
             return;
@@ -327,16 +336,16 @@ impl App {
         v.faint_bg_color = p.raised;
         v.code_bg_color = p.raised;
         v.window_stroke = Stroke::new(1.0_f32, p.border);
-        v.window_corner_radius = egui::CornerRadius::ZERO;
-        v.menu_corner_radius = egui::CornerRadius::ZERO;
-        v.window_shadow = egui::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(70) };
-        v.popup_shadow = egui::Shadow { offset: [0, 3], blur: 8, spread: 0, color: Color32::from_black_alpha(60) };
+        v.window_corner_radius = egui::CornerRadius::same(12);
+        v.menu_corner_radius = egui::CornerRadius::same(10);
+        v.window_shadow = egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if p.dark { 110 } else { 40 }) };
+        v.popup_shadow = egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(if p.dark { 100 } else { 36 }) };
         let set = |w: &mut egui::style::WidgetVisuals, bg: Color32, stroke: Stroke, fg: Stroke| {
             w.bg_fill = bg;
             w.weak_bg_fill = bg;
             w.bg_stroke = stroke;
             w.fg_stroke = fg;
-            w.corner_radius = egui::CornerRadius::ZERO;
+            w.corner_radius = egui::CornerRadius::same(8);
             w.expansion = 0.0;
         };
         set(&mut v.widgets.noninteractive, p.panel, Stroke::new(1.0_f32, p.divider), Stroke::new(1.0_f32, p.text2));
@@ -347,19 +356,19 @@ impl App {
         v.selection.bg_fill = if p.dark { p.accent_dim } else { p.accent_dim };
         v.selection.stroke = Stroke::new(1.0_f32, if p.dark { Color32::WHITE } else { p.accent });
         v.hyperlink_color = p.accent;
-        v.handle_shape = egui::style::HandleShape::Rect { aspect_ratio: 0.55 };
+        v.handle_shape = egui::style::HandleShape::Circle;
         v.slider_trailing_fill = true;
         v.text_cursor.stroke = Stroke::new(2.0_f32, p.accent);
         v.striped = false;
         ctx.set_visuals(v);
         ctx.style_mut(|st| {
             st.spacing.item_spacing = Vec2::new(8.0, 6.0);
-            st.spacing.button_padding = Vec2::new(10.0, 4.0);
-            st.spacing.interact_size = Vec2::new(40.0, 26.0);
+            st.spacing.button_padding = Vec2::new(12.0, 5.0);
+            st.spacing.interact_size = Vec2::new(40.0, 30.0);
             st.spacing.slider_width = 190.0;
             st.spacing.combo_width = 260.0;
             st.spacing.scroll = egui::style::ScrollStyle::thin();
-            st.spacing.menu_margin = Margin::same(4);
+            st.spacing.menu_margin = Margin::same(6);
             st.text_styles.insert(egui::TextStyle::Body, ui_font(13.5));
             st.text_styles.insert(egui::TextStyle::Button, ui_font(13.0));
             st.text_styles.insert(egui::TextStyle::Small, ui_font(11.5));
@@ -390,7 +399,11 @@ impl App {
         }
         // Ctrl+Shift+T: «Написати й озвучити»
         if ctx.input(|i| i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::T)) {
-            self.insp = Some(Page::Speak);
+            self.main_page = Some(Page::Speak);
+        }
+        // Ctrl+K: пошук і команди
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K)) {
+            if self.palette.open { self.palette.open = false; } else { self.open_palette(); }
         }
         // Ctrl+Shift+Y: плаваючий віджет «Озвучити»
         if ctx.input(|i| i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::Y)) {
@@ -435,13 +448,6 @@ impl App {
         let tip = |name: &str, extra: &str| if compact { format!("{name} · {extra}") } else { extra.to_string() };
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            // логотип
-            let (r, _) = ui.allocate_exact_size(Vec2::new(20.0, 20.0), Sense::hover());
-            paint_logo(ui.painter(), r, if p.dark { p.text } else { Color32::BLACK });
-            ui.label(RichText::new(APP_NAME).font(semibold(16.0)).color(p.text)).on_hover_text(APP_FULL_NAME);
-            ui.label(RichText::new(version_label()).font(ui_font(11.0)).color(p.text3))
-                .on_hover_text(format!("{APP_VERSION} · build {}", build_id()));
-            vsep(ui, p, 28.0);
             // старт/стоп
             let (icon, label, variant) = if running { (Icon::Stop, t("btn.stop"), 2) } else { (Icon::Play, t("btn.start"), 1) };
             if button(ui, p, Some(icon), label, variant, 104.0, 32.0).on_hover_text("F9").clicked() {
@@ -583,20 +589,9 @@ impl App {
             led(ui, if running { p.ok } else { level_col(p, lvl) }, 7.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                if icon_button(ui, p, Icon::Contrast, 22.0, false, t("theme.dark")).clicked() {
-                    let mut g = self.sh.settings.lock().unwrap();
-                    g.dark_theme = !g.dark_theme;
-                }
-                for (code, lbl) in [("en", "EN"), ("uk", "UA")] {
-                    let on = i18n::lang() == i18n::lang_from_code(code);
-                    let r = ui.add(egui::Label::new(RichText::new(lbl).font(semibold(10.5)).color(if on { p.text } else { p.text3 }))
-                        .sense(Sense::click())).on_hover_text(t("ui.lang"));
-                    if r.clicked() {
-                        set_lang(i18n::lang_from_code(code));
-                        self.sh.settings.lock().unwrap().ui_lang = code.into();
-                    }
-                    ui.add_space(4.0);
-                }
+                ui.label(RichText::new(version_label()).font(ui_font(11.0)).color(p.text3))
+                    .on_hover_text(format!("{APP_VERSION} · build {}", build_id()));
+                ui.add_space(4.0);
                 vsep(ui, p, 14.0);
                 ui.add_space(4.0);
                 let item = |ui: &mut egui::Ui, label: &str, value: String| {
@@ -620,21 +615,6 @@ impl App {
                 });
             });
         });
-    }
-
-    // ================================================================ рейка інспектора
-    fn rail(&mut self, ui: &mut egui::Ui, p: &Pal) {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for (page, icon, key) in Page::all() {
-            let active = self.insp == Some(page);
-            let r = icon_button(ui, p, icon, 44.0, active, t(key));
-            if active {
-                ui.painter().rect_filled(Rect::from_min_size(r.rect.left_top(), Vec2::new(2.0, r.rect.height())), 0.0, p.accent);
-            }
-            if r.clicked() {
-                self.insp = if active { None } else { Some(page) };
-            }
-        }
     }
 
     // ================================================================ транскрипт
@@ -1787,6 +1767,8 @@ impl eframe::App for App {
             (s.dark_theme, s.overlay_enabled, s.floating_enabled, s.spk_floating, s.ui_lang.clone())
         };
         set_lang(i18n::lang_from_code(&lang));
+        let pill_on = self.sh.settings.lock().unwrap().pill_enabled;
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("pill-on"), pill_on));
         overlay::guard_stray_windows(ctx, overlay_on, panel_on, speak_on);
         let p = Pal::new(dark);
         self.apply_theme(ctx, &p);
@@ -1796,22 +1778,40 @@ impl eframe::App for App {
             let s = self.sh.settings.lock().unwrap().clone();
             self.sh.sync_subtitles(&s);
         }
-        egui::TopBottomPanel::top("toolbar").exact_height(54.0)
-            .frame(egui::Frame::new().fill(p.panel).inner_margin(Margin::symmetric(12, 0)))
+        egui::SidePanel::left("sidebar").exact_width(232.0).resizable(false)
+            .frame(egui::Frame::new().fill(p.panel).inner_margin(Margin::symmetric(10, 0))
+                .stroke(Stroke::new(1.0_f32, p.divider)))
+            .show(ctx, |ui| self.sidebar(ui, &p));
+        egui::TopBottomPanel::top("toolbar").exact_height(56.0)
+            .frame(egui::Frame::new().fill(p.app).inner_margin(Margin::symmetric(14, 0)))
             .show(ctx, |ui| self.toolbar(ui, &p));
-        egui::TopBottomPanel::bottom("status").exact_height(26.0)
-            .frame(egui::Frame::new().fill(p.panel).inner_margin(Margin::symmetric(10, 0)))
+        egui::TopBottomPanel::bottom("status").exact_height(28.0)
+            .frame(egui::Frame::new().fill(p.app).inner_margin(Margin::symmetric(12, 0)))
             .show(ctx, |ui| self.status_bar(ui, &p));
-        egui::SidePanel::right("rail").exact_width(44.0).resizable(false)
-            .frame(egui::Frame::new().fill(p.panel))
-            .show(ctx, |ui| self.rail(ui, &p));
-        if let Some(page) = self.insp {
-            egui::SidePanel::right("inspector").default_width(420.0).width_range(360.0..=680.0).resizable(true)
-                .frame(egui::Frame::new().fill(p.panel))
+        // налаштування висуваються праворуч, а у вузькому вікні займають центр (з кнопкою «закрити»)
+        let drawer = self.insp.filter(|pg| !shell::is_main(*pg));
+        let drawer_fits = ctx.screen_rect().width() - 232.0 - 560.0 >= 560.0;
+        if let Some(page) = drawer.filter(|_| drawer_fits) {
+            egui::SidePanel::right("inspector").default_width(420.0).width_range(360.0..=560.0).resizable(true)
+                .frame(egui::Frame::new().fill(p.panel).stroke(Stroke::new(1.0_f32, p.divider)))
                 .show(ctx, |ui| self.inspector(ui, &p, page));
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(p.app))
-            .show(ctx, |ui| self.transcript(ui, &p));
+        match self.main_page {
+            _ if drawer.is_some() && !drawer_fits => {
+                let page = drawer.unwrap();
+                egui::CentralPanel::default().frame(egui::Frame::new().fill(p.panel))
+                    .show(ctx, |ui| self.inspector(ui, &p, page));
+            }
+            Some(page) => {
+                egui::CentralPanel::default().frame(egui::Frame::new().fill(p.surface))
+                    .show(ctx, |ui| self.main_page_view(ui, &p, page));
+            }
+            None => {
+                egui::CentralPanel::default().frame(egui::Frame::new().fill(p.app))
+                    .show(ctx, |ui| self.transcript(ui, &p));
+            }
+        }
+        self.palette_ui(ctx, &p);
         if overlay_on {
             overlay::show_overlay(ctx, self.sh.clone(), self.fonts.clone());
         }
@@ -1820,6 +1820,9 @@ impl eframe::App for App {
         }
         if speak_on {
             speak_widget::show_speak_widget(ctx, self.sh.clone());
+        }
+        if pill_on {
+            pill::show_pill(ctx, self.sh.clone(), dark);
         }
         if self.sh.is_running() {
             ctx.request_repaint_after(Duration::from_millis(250));

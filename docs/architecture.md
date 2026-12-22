@@ -195,14 +195,17 @@ so settings survive upgrades and downgrades. On first start STRILA copies `%APPD
 
 ## 7. User interface
 
-The interface follows professional desktop tools (Adobe, Apple Pro apps): square corners, 1 px dividers, a single
-accent colour, vector icons drawn in code (no emoji, no icon fonts), monospaced readouts and segmented LED meters.
+Since 0.9 the interface follows calm modern desktop apps (Granola, Wispr Flow): a sidebar on the left with search
+(Ctrl+K), the work pages in the middle and settings sliding in from the right (`ui/shell.rs`), a floating pill at the
+bottom of the screen (`ui/pill.rs`), dark theme by default, rounded controls, a single accent colour, vector icons
+drawn in code (no emoji, no icon fonts), monospaced readouts and segmented LED meters.
 `ui/widgets.rs` holds the palette (`Pal`, dark and light), icon painter and controls (`button`, `toggle`,
 `segmented`, `meter_pair`, `readout`, `section_header`, `row`). Direction colours are consistent everywhere:
 forward is the accent blue, reverse is orange.
 
 Screenshots for documentation can be produced on Linux with `STRILA_DEMO=1` (fills the transcript with sample data)
-and `STRILA_PAGE=connection|audio|subtitles|session|dialogue|log` (opens an inspector page).
+and `STRILA_PAGE=connection|audio|subtitles|session|dialogue|transcribe|duplex|speak|log|palette` (opens a page or the
+command search).
 
 ## 8. Tests
 

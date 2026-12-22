@@ -34,7 +34,7 @@ pub const BACKEND_VERTEX_EXPRESS: &str = "vertex_express";
 pub const DEFAULT_MODEL: &str = "gemini-4-live-translate";
 pub const LEGACY_MODEL: &str = "gemini-3.5-live-translate-preview";
 /// Поточна ревізія формату налаштувань (для одноразових міграцій).
-pub const CONFIG_REV: u32 = 1;
+pub const CONFIG_REV: u32 = 2;
 /// Межа розміру інструкцій із глосарієм (символи). Документація ліміту не називає, але інструкція
 /// займає частину контексту сесії (16K токенів у gemini-4-live-translate), тож тримаємо її стислою.
 pub const INSTRUCTION_MAX_CHARS: usize = 12_000;
@@ -61,6 +61,13 @@ pub struct Settings {
     // інтерфейс
     pub ui_lang: String,
     pub dark_theme: bool,
+    /// плаваючий віджет-пігулка внизу екрана (стан, рівень звуку, меню)
+    pub pill_enabled: bool,
+    /// над пігулкою картка з останнім рядком перекладу
+    pub pill_caption: bool,
+    /// позиція пігулки (центр низу, логічні пікселі); -1 = по центру внизу основного екрана
+    pub pill_x: f32,
+    pub pill_y: f32,
     // підключення
     pub backend: String,
     pub vertex_project: String,
@@ -369,7 +376,11 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             ui_lang: "uk".into(),
-            dark_theme: false,
+            dark_theme: true,
+            pill_enabled: true,
+            pill_caption: false,
+            pill_x: -1.0,
+            pill_y: -1.0,
             backend: BACKEND_GEMINI_KEY.into(),
             vertex_project: String::new(),
             vertex_location: "global".into(),
@@ -731,8 +742,13 @@ impl Settings {
             if self.model.trim() == LEGACY_MODEL || self.model.trim().is_empty() {
                 self.model = DEFAULT_MODEL.into();
             }
-            self.config_rev = CONFIG_REV;
         }
+        if self.config_rev < 2 {
+            // 0.9: новий інтерфейс, темна тема й пігулка за замовчуванням
+            self.dark_theme = true;
+            self.pill_enabled = true;
+        }
+        self.config_rev = CONFIG_REV;
         if ![BACKEND_GEMINI_KEY, BACKEND_VERTEX_ADC, BACKEND_VERTEX_SA, BACKEND_VERTEX_EXPRESS].contains(&self.backend.as_str()) {
             self.backend = BACKEND_GEMINI_KEY.into();
         }
@@ -1363,6 +1379,18 @@ mod instruction_tests {
         let mut kept: Settings = serde_json::from_str(r#"{"model":"gemini-3.5-live-translate-preview","config_rev":1}"#).unwrap();
         kept = kept.sanitised();
         assert_eq!(kept.model, LEGACY_MODEL);
+    }
+
+    #[test]
+    fn switches_to_dark_theme_once() {
+        let s: Settings = serde_json::from_str(r#"{"dark_theme":false,"config_rev":1}"#).unwrap();
+        let s = s.sanitised();
+        assert!(s.dark_theme && s.pill_enabled);
+        assert_eq!(s.config_rev, CONFIG_REV);
+        let mut light: Settings = serde_json::from_str(r#"{"dark_theme":false,"config_rev":2}"#).unwrap();
+        light = light.sanitised();
+        assert!(!light.dark_theme);
+        assert!(Settings::default().dark_theme);
     }
 }
 

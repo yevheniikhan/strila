@@ -30,6 +30,9 @@ fn remember_sent(ctx: &egui::Context, key: &'static str, value: Vec2) {
 /// показувала, просимо головне вікно перемалюватися: його кадр прибирає такі вікна. Подію записуємо в журнал.
 pub fn guard_stray_windows(ctx: &egui::Context, overlay_on: bool, panel_on: bool, speak_on: bool) {
     let mut known = vec![ViewportId::ROOT];
+    if !super::pill::hidden() && ctx.data(|d| d.get_temp::<bool>(egui::Id::new("pill-on"))).unwrap_or(false) {
+        known.push(ViewportId::from_hash_of(super::pill::PILL_ID));
+    }
     if overlay_on { known.push(ViewportId::from_hash_of(OVERLAY_ID)); }
     if panel_on { known.push(ViewportId::from_hash_of(PANEL_ID)); }
     if speak_on { known.push(ViewportId::from_hash_of(SPEAK_ID)); }
