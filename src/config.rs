@@ -34,7 +34,7 @@ pub const BACKEND_VERTEX_EXPRESS: &str = "vertex_express";
 pub const DEFAULT_MODEL: &str = "gemini-4-live-translate";
 pub const LEGACY_MODEL: &str = "gemini-3.5-live-translate-preview";
 /// Поточна ревізія формату налаштувань (для одноразових міграцій).
-pub const CONFIG_REV: u32 = 3;
+pub const CONFIG_REV: u32 = 4;
 /// Межа розміру інструкцій із глосарієм (символи). Документація ліміту не називає, але інструкція
 /// займає частину контексту сесії (16K токенів у gemini-4-live-translate), тож тримаємо її стислою.
 pub const INSTRUCTION_MAX_CHARS: usize = 12_000;
@@ -470,7 +470,12 @@ impl Default for Settings {
             spk_floating: false,
             spk_float_x: -1.0,
             spk_float_y: -1.0,
-            spk_quick: vec!["Дякую, я вас чую.".into(), "Хвилинку, будь ласка.".into(), "Чи можете повторити?".into()],
+            spk_quick: [
+                "Я зараз не можу говорити, тому мої коментарі звучатимуть синтезованим голосом.",
+                "Дякую, я вас чую.", "Хвилинку, будь ласка.", "Чи можете повторити?", "Повністю погоджуюся.",
+                "Маю коротке запитання.", "Можна трохи повільніше?", "Надішлю деталі письмово після зустрічі.",
+                "Дякую всім, до зустрічі.",
+            ].iter().map(|x| x.to_string()).collect(),
             trn_keep_original: true,
             trn_preset: "standard".into(),
             trn_auto_glossary: true,
@@ -759,6 +764,11 @@ impl Settings {
         }
         if !matches!(self.live_mode.as_str(), "translate" | "duplex" | "captions" | "meeting") {
             self.live_mode = if self.parallel_reverse { "duplex" } else { "translate" }.into();
+        }
+        if self.config_rev < 4 {
+            // 0.9: швидка фраза для тих, хто не може говорити (на початку списку)
+            let p = "Я зараз не можу говорити, тому мої коментарі звучатимуть синтезованим голосом.".to_string();
+            if !self.spk_quick.contains(&p) { self.spk_quick.insert(0, p); }
         }
         if self.config_rev < 3 {
             // 0.9: керування й «Написати й озвучити» зібрано в пігулці; стару плаваючу панель вимкнено
@@ -1403,7 +1413,7 @@ mod instruction_tests {
         let s = s.sanitised();
         assert!(s.dark_theme && s.pill_enabled);
         assert_eq!(s.config_rev, CONFIG_REV);
-        let mut light: Settings = serde_json::from_str(r#"{"dark_theme":false,"config_rev":3}"#).unwrap();
+        let mut light: Settings = serde_json::from_str(r#"{"dark_theme":false,"config_rev":4}"#).unwrap();
         light = light.sanitised();
         assert!(!light.dark_theme);
         assert!(Settings::default().dark_theme);

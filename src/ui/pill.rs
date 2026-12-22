@@ -17,7 +17,10 @@ use std::time::{Duration, Instant};
 pub const PILL_ID: &str = "strila-pill";
 static HIDE_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
-const BG: Color32 = Color32::from_rgba_premultiplied(20, 22, 26, 240);
+const BG: Color32 = Color32::from_rgba_premultiplied(17, 19, 23, 244);
+const HAIR: Color32 = Color32::from_rgba_premultiplied(24, 24, 24, 24);
+/// 8-пунктова сітка: зовнішні відступи пігулки й проміжки між групами
+const G: f32 = 8.0;
 const FG: Color32 = Color32::from_rgb(0xF1, 0xF3, 0xF6);
 const FG2: Color32 = Color32::from_rgb(0xA9, 0xB0, 0xBC);
 const RED: Color32 = Color32::from_rgb(0xEF, 0x5A, 0x5A);
@@ -84,18 +87,56 @@ fn hms(secs: f64) -> String {
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
 
-/// Кругла кнопка пігулки; повертає (натиснуто, наведено).
-fn round_btn(ui: &mut egui::Ui, icon: Icon, fill: Option<Color32>, d: f32) -> (bool, bool) {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click());
-    let painter = ui.painter();
-    let hov = resp.hovered();
-    let bg = match fill {
-        Some(c) => if hov { c.gamma_multiply(0.85) } else { c },
-        None => Color32::from_white_alpha(if hov { 34 } else { 16 }),
+/// Точки контуру капсули (прямокутник із радіусом h/2) за годинниковою стрілкою, рівномірно.
+fn capsule_path(r: Rect, n: usize) -> Vec<Pos2> {
+    let rad = r.height() / 2.0;
+    let straight = (r.width() - 2.0 * rad).max(0.0);
+    let arc = std::f32::consts::PI * rad;
+    let total = 2.0 * straight + 2.0 * arc;
+    (0..n).map(|i| {
+        let mut d = total * i as f32 / n as f32;
+        // верх зліва направо
+        if d < straight { return Pos2::new(r.left() + rad + d, r.top()); }
+        d -= straight;
+        if d < arc {
+            let a = -std::f32::consts::FRAC_PI_2 + d / rad;
+            return Pos2::new(r.right() - rad + rad * a.cos(), r.center().y + rad * a.sin());
+        }
+        d -= arc;
+        if d < straight { return Pos2::new(r.right() - rad - d, r.bottom()); }
+        d -= straight;
+        let a = std::f32::consts::FRAC_PI_2 + d / rad;
+        Pos2::new(r.left() + rad + rad * a.cos(), r.center().y + rad * a.sin())
+    }).collect()
+}
+
+/// Живий градієнтний обідок (як світіння Apple Intelligence): кольори біжать по контуру, яскравість іде за звуком.
+fn gradient_ring(painter: &egui::Painter, r: Rect, t: f64, energy: f32, stops: &[Color32]) {
+    let pts = capsule_path(r, 160);
+    let n = pts.len();
+    let lerp = |a: Color32, b: Color32, k: f32| Color32::from_rgb(
+        (a.r() as f32 + (b.r() as f32 - a.r() as f32) * k) as u8,
+        (a.g() as f32 + (b.g() as f32 - a.g() as f32) * k) as u8,
+        (a.b() as f32 + (b.b() as f32 - a.b() as f32) * k) as u8);
+    let col_at = |u: f32| {
+        let u = (u - (t as f32 * 0.18)).rem_euclid(1.0) * stops.len() as f32;
+        let i = u as usize % stops.len();
+        lerp(stops[i], stops[(i + 1) % stops.len()], u.fract())
     };
-    painter.circle_filled(rect.center(), d / 2.0, bg);
-    paint_icon(painter, Rect::from_center_size(rect.center(), Vec2::splat(d * 0.45)), icon, Color32::WHITE);
-    (resp.clicked(), hov)
+    let glow = 0.10 + 0.22 * energy;
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        let c = col_at(i as f32 / n as f32);
+        // м'яке світіння назовні й чітка лінія
+        painter.line_segment([a, b], Stroke::new(7.0_f32, c.gamma_multiply(glow * 0.5)));
+        painter.line_segment([a, b], Stroke::new(1.6_f32, c.gamma_multiply(0.55 + 0.45 * energy)));
+    }
+}
+
+/// Тонкий вертикальний роздільник між групами (інформація | керування).
+fn divider(ui: &mut egui::Ui) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(1.0, 20.0), Sense::hover());
+    ui.painter().rect_filled(r, 0.0, HAIR);
 }
 
 fn open_main(ctx: &egui::Context) {
@@ -199,19 +240,24 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
     let mut close_menu = false;
     let mut hint: Option<String> = None;
     let focus_once = egui::Id::new("spk-focus-once");
-    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(0.0, 8.0);
+    // поява карток: коротке згасання-виникнення
+    let menu_a = ctx.animate_bool_with_time(egui::Id::new("pill-menu-a"), menu_open, 0.16);
+    let compose_a = ctx.animate_bool_with_time(egui::Id::new("pill-compose-a"), compose, 0.18);
+    egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(14, 12))).show(ctx, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(0.0, G);
         let r = ui.vertical_centered(|ui| {
             // ---------- меню (над пігулкою, щоб вікно не виходило за низ екрана)
-            if menu_open {
-                let fr = egui::Frame::new().fill(Color32::from_rgba_premultiplied(26, 29, 34, 248)).corner_radius(12)
-                    .stroke(Stroke::new(1.0_f32, Color32::from_white_alpha(22))).inner_margin(egui::Margin::same(6));
+            if menu_open { ui.scope(|ui| {
+                ui.multiply_opacity(menu_a.max(0.05));
+                let fr = egui::Frame::new().fill(Color32::from_rgba_premultiplied(24, 27, 32, 250)).corner_radius(14)
+                    .stroke(Stroke::new(1.0_f32, HAIR)).inner_margin(egui::Margin::same(6))
+                    .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(110) });
                 fr.show(ui, |ui| {
                     ui.set_width(280.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     let item = |ui: &mut egui::Ui, icon: Icon, label: &str, key: &str, on: bool| -> bool {
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(280.0, 34.0), Sense::click());
-                        if resp.hovered() { ui.painter().rect_filled(rect, 7.0, Color32::from_white_alpha(18)); }
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(280.0, 32.0), Sense::click());
+                        if resp.hovered() { ui.painter().rect_filled(rect, 8.0, Color32::from_white_alpha(16)); }
                         paint_icon(ui.painter(), Rect::from_center_size(Pos2::new(rect.left() + 18.0, rect.center().y), Vec2::splat(14.0)),
                                    icon, if on { BLUE } else { FG2 });
                         ui.painter().text(Pos2::new(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, label, ui_font(13.0), FG);
@@ -255,16 +301,20 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                     }
                     if item(ui, Icon::Close, t("pill.off"), "", false) { s.pill_enabled = false; close_menu = true; }
                 });
-            }
+            }); }
             // ---------- «Написати й озвучити» прямо над пігулкою
-            if compose {
-                let fr = egui::Frame::new().fill(p.panel).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(18)
-                    .inner_margin(egui::Margin::same(14));
+            if compose { ui.scope(|ui| {
+                ui.multiply_opacity(compose_a.max(0.05));
+                let fr = egui::Frame::new().fill(Color32::from_rgb(0x1A, 0x1D, 0x22)).stroke(Stroke::new(1.0_f32, HAIR)).corner_radius(20)
+                    .inner_margin(egui::Margin::same(12))
+                    .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(100) });
                 fr.show(ui, |ui| super::speak_widget::compose_compact(ui, ctx, &p, sh, &mut s));
-            }
+            }); }
             // ---------- живий текст
             if s.pill_caption && running && !(caption.0.is_empty() && caption.1.is_empty()) {
-                let fr = egui::Frame::new().fill(BG).corner_radius(14).inner_margin(egui::Margin::symmetric(16, 12));
+                let fr = egui::Frame::new().fill(BG).corner_radius(16).stroke(Stroke::new(1.0_f32, HAIR))
+                    .inner_margin(egui::Margin::symmetric(16, 12))
+                    .shadow(egui::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(90) });
                 fr.show(ui, |ui| {
                     ui.set_width(540.0);
                     ui.spacing_mut().item_spacing.y = 4.0;
@@ -282,189 +332,158 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                     }
                 });
             }
-            // ---------- сама пігулка
+            // ---------- підпис кнопки під курсором: маленька мітка над пігулкою (спливні підказки обрізаються)
+            let hint_id = egui::Id::new("pill-hint");
+            let prev_hint: Option<String> = ui.data(|d| d.get_temp::<Option<String>>(hint_id)).flatten();
+            if let Some(h) = prev_hint.as_ref().filter(|_| expanded) {
+                let g = ui.painter().layout_no_wrap(h.clone(), ui_font(12.0), FG);
+                let (r, _) = ui.allocate_exact_size(g.size() + Vec2::new(20.0, 10.0), Sense::hover());
+                ui.painter().rect_filled(r, 7.0, Color32::from_rgb(0x2A, 0x2C, 0x31));
+                ui.painter().galley(r.min + Vec2::new(10.0, 5.0), g, FG);
+            }
+            // ---------- сама пігулка: стримано, як панелі запису в Loom і Fabric
             if !expanded {
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(76.0, 18.0), Sense::click_and_drag());
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(64.0, 14.0), Sense::click_and_drag());
                 let painter = ui.painter();
-                painter.rect_filled(rect, 9.0, BG);
-                painter.rect_filled(Rect::from_center_size(rect.center(), Vec2::new(40.0, 4.0)), 2.0, Color32::from_white_alpha(140));
+                painter.rect_filled(rect, 7.0, BG);
+                painter.rect_stroke(rect, 7.0, Stroke::new(1.0_f32, HAIR), egui::StrokeKind::Inside);
+                painter.rect_filled(Rect::from_center_size(rect.center(), Vec2::new(28.0, 3.0)), 1.5, Color32::from_white_alpha(110));
                 if resp.drag_started() { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
                 if resp.secondary_clicked() || resp.clicked() { menu_open = !menu_open; }
+                ui.data_mut(|d| d.insert_temp(hint_id, Option::<String>::None));
                 return;
             }
-            // компактні розміри під час роботи; під курсором, з меню чи карткою пігулка повна
+            let edge = match problem_err { Some(true) => Stroke::new(1.0_f32, RED), Some(false) => Stroke::new(1.0_f32, AMBER),
+                                           None => Stroke::new(1.0_f32, HAIR) };
             let size_mode = if hovering || menu_open || compose || !running { "full" } else { s.pill_size.as_str() };
-            if size_mode != "full" {
-                let (dot, icon) = match mode {
-                    Mode::Paused => (AMBER, Icon::Pause),
-                    Mode::Speaking => (GREEN, Icon::Speaker),
-                    Mode::Preparing => (BLUE, Icon::Refresh),
-                    _ => (RED, if job == Job::Captions { Icon::Subtitles } else if job == Job::Meeting { Icon::Document } else { Icon::Mic }),
-                };
-                let edge = match problem_err { Some(true) => Stroke::new(1.5_f32, RED), Some(false) => Stroke::new(1.5_f32, AMBER),
-                                               None => Stroke::new(1.0_f32, Color32::from_white_alpha(26)) };
-                let fr = egui::Frame::new().fill(BG).corner_radius(20).stroke(edge)
-                    .inner_margin(egui::Margin { left: 6, right: 12, top: 4, bottom: 4 });
-                let shown = fr.show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        let d = if size_mode == "mini" { 24.0 } else { 30.0 };
-                        let (r, _) = ui.allocate_exact_size(Vec2::splat(d + 4.0), Sense::hover());
-                        let c = r.center();
-                        if matches!(mode, Mode::Listening | Mode::Speaking | Mode::Preparing) {
-                            let ph = (now * 0.7).fract() as f32;
-                            ui.painter().circle_stroke(c, d / 2.0 - 1.0 + 4.0 * ph, Stroke::new(2.0_f32, dot.gamma_multiply(0.55 * (1.0 - ph))));
-                        }
-                        ui.painter().circle_filled(c, d / 2.0 - 1.0, dot);
-                        paint_icon(ui.painter(), Rect::from_center_size(c, Vec2::splat(d * 0.42)), icon, Color32::WHITE);
-                        if size_mode == "compact" {
-                            let lvl = match mode {
-                                Mode::Speaking => db_to_k(levels.1).max(0.35),
-                                Mode::Listening => 0.16 + 0.84 * db_to_k(if job == Job::Meeting { meeting.map(|m| m.1.0.max(m.1.1)).unwrap_or(-90.0) } else { levels.0 }),
-                                _ => 0.06,
-                            };
-                            let (wr, _) = ui.allocate_exact_size(Vec2::new(45.0, 30.0), Sense::hover());
-                            let col = if mode == Mode::Speaking { Color32::from_rgb(0x8C, 0xDB, 0xAA) } else { FG };
-                            for i in 0..9 {
-                                let ph = (now * 7.0 + i as f64 * 0.8).sin() as f32 * 0.5 + 0.5;
-                                let shape = [0.5, 0.8, 1.0, 0.6, 0.9, 1.0, 0.55, 0.8, 0.4][i];
-                                let h = (3.0 + 18.0 * lvl * shape * (0.45 + 0.55 * ph)).min(22.0);
-                                let x = wr.left() + 2.5 + i as f32 * 5.0;
-                                ui.painter().line_segment([Pos2::new(x, wr.center().y - h / 2.0), Pos2::new(x, wr.center().y + h / 2.0)], Stroke::new(3.0_f32, col));
-                            }
-                        }
-                        ui.label(egui::RichText::new(hms(elapsed)).font(mono(if size_mode == "mini" { 13.0 } else { 14.0 })).color(FG));
-                    });
-                });
-                let body = ui.interact(shown.response.rect, egui::Id::new("pill-body"), Sense::click_and_drag());
-                if body.drag_started() { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
-                if body.secondary_clicked() { menu_open = !menu_open; }
-                return;
-            }
-            let edge = match problem_err { Some(true) => Stroke::new(1.5_f32, RED), Some(false) => Stroke::new(1.5_f32, AMBER),
-                                           None => Stroke::new(1.0_f32, Color32::from_white_alpha(26)) };
-            let fr = egui::Frame::new().fill(BG).corner_radius(26).stroke(edge)
-                .inner_margin(egui::Margin { left: 8, right: 8, top: 6, bottom: 6 });
+            let fr = egui::Frame::new().fill(BG).corner_radius(20).stroke(edge)
+                .inner_margin(egui::Margin { left: 12, right: 6, top: 6, bottom: 6 })
+                .shadow(egui::Shadow { offset: [0, 4], blur: 12, spread: 0, color: Color32::from_black_alpha(80) });
             let shown = fr.show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    // значок стану з пульсом
-                    let (dot, icon) = match mode {
-                        Mode::Idle => (Color32::from_white_alpha(40), Icon::Mic),
-                        Mode::Listening => (RED, if job == Job::Captions { Icon::Subtitles } else if job == Job::Meeting { Icon::Document } else { Icon::Mic }),
-                        Mode::Paused => (AMBER, Icon::Pause),
-                        Mode::Speaking => (GREEN, Icon::Speaker),
-                        Mode::Preparing => (BLUE, Icon::Refresh),
-                    };
-                    let (r, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
-                    let c = r.center();
-                    if matches!(mode, Mode::Listening | Mode::Speaking | Mode::Preparing) {
-                        let ph = (now * 0.7).fract() as f32;
-                        ui.painter().circle_stroke(c, 13.0 + 6.0 * ph, Stroke::new(2.0_f32, dot.gamma_multiply(0.55 * (1.0 - ph))));
-                    }
-                    ui.painter().circle_filled(c, 14.0, dot);
-                    paint_icon(ui.painter(), Rect::from_center_size(c, Vec2::splat(14.0)), icon, Color32::WHITE);
-                    // хвиля рівня звуку
+                    ui.spacing_mut().item_spacing.x = 4.0;
                     if running || mode != Mode::Idle {
-                        let lvl = match mode {
-                            Mode::Speaking => db_to_k(levels.1).max(if playing.is_some() { 0.6 } else { 0.35 }),
-                            Mode::Listening => {
-                                let lv = if job == Job::Meeting { meeting.map(|m| m.1.0.max(m.1.1)).unwrap_or(-90.0) } else { levels.0 };
-                                0.16 + 0.84 * db_to_k(lv)
+                        // крапка запису (червона, дихає) або стан озвучення (зелена)
+                        let dot = match mode { Mode::Speaking => GREEN, Mode::Paused => AMBER, Mode::Preparing => BLUE, _ => RED };
+                        let k = if mode == Mode::Paused { 0.5 } else { 0.6 + 0.4 * ((now * 2.2).sin() as f32 * 0.5 + 0.5) };
+                        let (dr, _) = ui.allocate_exact_size(Vec2::new(10.0, 28.0), Sense::hover());
+                        ui.painter().circle_filled(dr.center(), 4.0, dot.gamma_multiply(k));
+                        ui.add_space(2.0);
+                        if running {
+                            ui.label(egui::RichText::new(hms(elapsed)).font(mono(13.0)).color(FG));
+                        }
+                        // хвиля: дев'ять тонких стовпчиків, тихо в паузі, вище під час мовлення
+                        if size_mode != "mini" {
+                            ui.add_space(6.0);
+                            let lvl = match mode {
+                                Mode::Speaking => db_to_k(levels.1).max(if playing.is_some() { 0.55 } else { 0.3 }),
+                                Mode::Listening => 0.12 + 0.88 * db_to_k(if job == Job::Meeting { meeting.map(|m| m.1.0.max(m.1.1)).unwrap_or(-90.0) } else { levels.0 }),
+                                Mode::Preparing => 0.25,
+                                _ => 0.05,
+                            };
+                            let (wr, _) = ui.allocate_exact_size(Vec2::new(36.0, 28.0), Sense::hover());
+                            let col = if mode == Mode::Speaking { GREEN } else { Color32::from_white_alpha(200) };
+                            for i in 0..9 {
+                                let ph = (now * 7.0 + i as f64 * 0.8).sin() as f32 * 0.5 + 0.5;
+                                let shape = [0.5, 0.8, 1.0, 0.65, 0.95, 0.75, 1.0, 0.6, 0.45][i];
+                                let h = (2.0 + 14.0 * lvl * shape * (0.45 + 0.55 * ph)).min(16.0);
+                                let x = wr.left() + 2.0 + i as f32 * 4.0;
+                                ui.painter().rect_filled(Rect::from_center_size(Pos2::new(x, wr.center().y), Vec2::new(2.0, h.max(2.0))), 1.0, col);
                             }
-                            Mode::Preparing => 0.3,
-                            _ => 0.06,
-                        };
-                        let (wr, _) = ui.allocate_exact_size(Vec2::new(70.0, 36.0), Sense::hover());
-                        let col = match mode { Mode::Speaking => Color32::from_rgb(0x8C, 0xDB, 0xAA), Mode::Preparing => Color32::from_rgb(0x9C, 0xBE, 0xF8),
-                                               Mode::Paused => AMBER.gamma_multiply(0.7), _ => FG };
-                        for i in 0..14 {
-                            let ph = (now * 7.0 + i as f64 * 0.8).sin() as f32 * 0.5 + 0.5;
-                            let shape = [0.45, 0.7, 1.0, 0.6, 0.85, 1.0, 0.5, 0.75, 0.95, 0.4, 0.8, 0.6, 0.9, 0.35][i];
-                            let h = (3.0 + 22.0 * lvl * shape * (0.45 + 0.55 * ph)).min(26.0);
-                            let x = wr.left() + 2.5 + i as f32 * 5.0;
-                            ui.painter().line_segment([Pos2::new(x, wr.center().y - h / 2.0), Pos2::new(x, wr.center().y + h / 2.0)],
-                                                      Stroke::new(3.0_f32, col));
                         }
-                    }
-                    // назва й стан (або підказка до кнопки під курсором)
-                    let line2_id = egui::Id::new("pill-line2");
-                    let prev_hint: Option<String> = ui.data(|d| d.get_temp::<Option<String>>(line2_id)).flatten();
-                    let line2 = prev_hint.clone().unwrap_or_else(|| status_line.clone());
-                    let w1 = ui.painter().layout_no_wrap(title.clone(), semibold(13.5), FG).size().x;
-                    let w2 = ui.painter().layout_no_wrap(line2.clone(), mono(11.5), FG2).size().x
-                        .max(ui.painter().layout_no_wrap(status_line.clone(), mono(11.5), FG2).size().x);
-                    let (tr, tresp) = ui.allocate_exact_size(Vec2::new(w1.max(w2).max(120.0) + 4.0, 36.0), Sense::click_and_drag());
-                    ui.painter().text(Pos2::new(tr.left(), tr.top() + 1.0), Align2::LEFT_TOP, &title, semibold(13.5), FG);
-                    let l2col = if prev_hint.is_some() { Color32::from_rgb(0x8F, 0xB8, 0xFA) }
-                                else { match problem_err { Some(true) => RED, Some(false) => AMBER, None => FG2 } };
-                    ui.painter().text(Pos2::new(tr.left(), tr.bottom() - 1.0), Align2::LEFT_BOTTOM, &line2, mono(11.5), l2col);
-                    if tresp.drag_started() { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
-                    if tresp.clicked() && running { s.pill_caption = !s.pill_caption; }
-                    if tresp.secondary_clicked() { menu_open = !menu_open; }
-                    if tresp.double_clicked() { open_main(ctx); }
-                    ui.add_space(4.0);
-                    // кнопки
-                    if running {
-                        // час: червона крапка (блимає, поки йде запис) і моноширинний таймер
-                        let tm = hms(elapsed);
-                        let tw = ui.painter().layout_no_wrap(tm.clone(), mono(15.0), FG).size().x;
-                        let (tr2, _) = ui.allocate_exact_size(Vec2::new(tw + 16.0, 36.0), Sense::hover());
-                        let blink = if paused && job == Job::Translate { 0.35 } else { 0.55 + 0.45 * ((now * 2.0).sin() as f32 * 0.5 + 0.5) };
-                        ui.painter().circle_filled(Pos2::new(tr2.left() + 4.0, tr2.center().y), 4.0, RED.gamma_multiply(blink));
-                        ui.painter().text(Pos2::new(tr2.left() + 14.0, tr2.center().y), Align2::LEFT_CENTER, &tm, mono(15.0), FG);
-                        if job == Job::Translate {
-                            let (c, h) = round_btn(ui, if paused { Icon::Play } else { Icon::Pause }, None, 34.0);
-                            if h { hint = Some(if paused { t("pill.h_resume") } else { t("pill.h_pause") }.to_string()); }
-                            if c { sh.toggle_pause(); }
-                        }
-                        // «Стоп» підписаною кнопкою: найважливіша дія має бути очевидною
-                        let label = t("pill.stop");
-                        let lw = ui.painter().layout_no_wrap(label.to_string(), semibold(13.0), FG).size().x;
-                        let (br, bresp) = ui.allocate_exact_size(Vec2::new(lw + 40.0, 34.0), Sense::click());
-                        ui.painter().rect_filled(br, 17.0, if bresp.hovered() { Color32::from_rgb(0xE4, 0xE6, 0xEA) } else { FG });
-                        ui.painter().rect_filled(Rect::from_center_size(Pos2::new(br.left() + 17.0, br.center().y), Vec2::splat(10.0)), 2.0, RED);
-                        ui.painter().text(Pos2::new(br.left() + 28.0, br.center().y), Align2::LEFT_CENTER, label, semibold(13.0),
-                                          Color32::from_rgb(0x16, 0x18, 0x1D));
-                        if bresp.hovered() {
-                            hint = Some(match job { Job::Captions => t("pill.stop_captions"), Job::Meeting => t("pill.stop_meeting"), _ => t("pill.stop_translate") }.to_string());
-                        }
-                        if bresp.clicked() {
-                            match job { Job::Captions => sh.toggle_captions(), Job::Meeting => sh.toggle_meeting(), _ => sh.toggle_run() }
+                        if size_mode == "full" {
+                            ui.add_space(6.0);
+                            let (tr, tresp) = ui.allocate_exact_size(
+                                Vec2::new(ui.painter().layout_no_wrap(title.clone(), ui_font(12.5), FG2).size().x + 4.0, 28.0), Sense::click_and_drag());
+                            let tcol = match problem_err { Some(true) => RED, Some(false) => AMBER, None => FG2 };
+                            ui.painter().text(tr.left_center(), Align2::LEFT_CENTER, &title, ui_font(12.5), tcol);
+                            if tresp.hovered() { hint = Some(status_line.clone()); }
+                            if tresp.drag_started() { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
+                            if tresp.clicked() && running { s.pill_caption = !s.pill_caption; }
+                            if tresp.double_clicked() { open_main(ctx); }
                         }
                     } else {
-                        // старт: помітна кнопка з підписом
-                        let label = t("pill.start");
-                        let lw = ui.painter().layout_no_wrap(label.to_string(), semibold(13.0), FG).size().x;
-                        let (br, bresp) = ui.allocate_exact_size(Vec2::new(lw + 46.0, 34.0), Sense::click());
-                        ui.painter().rect_filled(br, 17.0, if bresp.hovered() { BLUE.gamma_multiply(0.85) } else { BLUE });
-                        paint_icon(ui.painter(), Rect::from_center_size(Pos2::new(br.left() + 18.0, br.center().y), Vec2::splat(12.0)), Icon::Play, Color32::WHITE);
-                        ui.painter().text(Pos2::new(br.left() + 30.0, br.center().y), Align2::LEFT_CENTER, label, semibold(13.0), Color32::WHITE);
+                        // спокій: одна зрозуміла дія
+                        let label = format!("{} · {}", t("pill.start"), title);
+                        let g = ui.painter().layout_no_wrap(label.clone(), ui_font(12.5), FG);
+                        let (br, bresp) = ui.allocate_exact_size(Vec2::new(g.size().x + 34.0, 28.0), Sense::click());
+                        if bresp.hovered() { ui.painter().rect_filled(br, 14.0, Color32::from_white_alpha(14)); }
+                        paint_icon(ui.painter(), Rect::from_center_size(Pos2::new(br.left() + 13.0, br.center().y), Vec2::splat(11.0)), Icon::Play, FG);
+                        ui.painter().galley(Pos2::new(br.left() + 26.0, br.center().y - g.size().y / 2.0), g, FG);
                         if bresp.hovered() { hint = Some(t("pill.h_start").to_string()); }
                         if bresp.clicked() { sh.toggle_selected(); }
                     }
-                    let (c, h) = round_btn(ui, Icon::Keyboard, if compose { Some(BLUE) } else { None }, 34.0);
-                    if h { hint = Some(t("pill.h_type").to_string()); }
-                    if c {
-                        s.spk_floating = !s.spk_floating;
-                        if s.spk_floating { ctx.data_mut(|d| d.insert_temp(focus_once, true)); }
+                    if size_mode == "full" {
+                        ui.add_space(4.0);
+                        divider(ui);
+                        ui.add_space(2.0);
+                        let ghost = |ui: &mut egui::Ui, icon: Icon, on: bool| -> egui::Response {
+                            let (r, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                            let bg = if on { Color32::from_white_alpha(28) } else if resp.hovered() { Color32::from_white_alpha(16) } else { Color32::TRANSPARENT };
+                            ui.painter().rect_filled(r, 14.0, bg);
+                            paint_icon(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(14.0)), icon, if on || resp.hovered() { FG } else { FG2 });
+                            resp
+                        };
+                        if running {
+                            if job == Job::Translate {
+                                let r = ghost(ui, if paused { Icon::Play } else { Icon::Pause }, paused);
+                                if r.hovered() { hint = Some(if paused { t("pill.h_resume") } else { t("pill.h_pause") }.to_string()); }
+                                if r.clicked() { sh.toggle_pause(); }
+                            }
+                            // стоп: червоний квадрат, як у Loom
+                            let (r, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                            if resp.hovered() { ui.painter().rect_filled(r, 14.0, Color32::from_white_alpha(16)); }
+                            ui.painter().rect_filled(Rect::from_center_size(r.center(), Vec2::splat(11.0)), 2.5, RED);
+                            if resp.hovered() {
+                                hint = Some(match job { Job::Captions => t("pill.stop_captions"), Job::Meeting => t("pill.stop_meeting"), _ => t("pill.stop_translate") }.to_string());
+                            }
+                            if resp.clicked() {
+                                match job { Job::Captions => sh.toggle_captions(), Job::Meeting => sh.toggle_meeting(), _ => sh.toggle_run() }
+                            }
+                        }
+                        let r = ghost(ui, Icon::Keyboard, compose);
+                        if r.hovered() { hint = Some(t("pill.h_type").to_string()); }
+                        if r.clicked() {
+                            s.spk_floating = !s.spk_floating;
+                            if s.spk_floating { ctx.data_mut(|d| d.insert_temp(focus_once, true)); }
+                        }
+                        let r = ghost(ui, Icon::More, menu_open);
+                        if r.hovered() { hint = Some(t("pill.h_more").to_string()); }
+                        if r.clicked() { menu_open = !menu_open; }
+                    } else {
+                        ui.add_space(6.0);
                     }
-                    let (c, h) = round_btn(ui, Icon::More, if menu_open { Some(Color32::from_white_alpha(60)) } else { None }, 34.0);
-                    if h { hint = Some(t("pill.h_more").to_string()); }
-                    if c { menu_open = !menu_open; }
-                    ui.data_mut(|d| d.insert_temp(line2_id, hint.clone()));
                 });
             });
+            ui.data_mut(|d| d.insert_temp(hint_id, hint.clone()));
+            // живий градієнтний обідок під час роботи: плавно з'являється й гасне
+            let on = ctx.animate_bool_with_time(egui::Id::new("pill-ring"), matches!(mode, Mode::Listening | Mode::Speaking | Mode::Preparing), 0.35);
+            if on > 0.01 && problem_err.is_none() {
+                let energy = match mode {
+                    Mode::Speaking => db_to_k(levels.1).max(0.5),
+                    Mode::Listening => db_to_k(if job == Job::Meeting { meeting.map(|m| m.1.0.max(m.1.1)).unwrap_or(-90.0) } else { levels.0 }),
+                    _ => 0.3,
+                } * on;
+                let stops: &[Color32] = if mode == Mode::Speaking {
+                    &[Color32::from_rgb(0x3D, 0xBE, 0x7A), Color32::from_rgb(0x2D, 0xC4, 0xC4), Color32::from_rgb(0x9B, 0xE1, 0x5D)]
+                } else {
+                    &[Color32::from_rgb(0x4C, 0x8D, 0xF6), Color32::from_rgb(0x9B, 0x6B, 0xF2), Color32::from_rgb(0xF2, 0x6B, 0xA8), Color32::from_rgb(0xF5, 0xA6, 0x4B)]
+                };
+                gradient_ring(ui.painter(), shown.response.rect, now, energy, stops);
+            }
             let body = ui.interact(shown.response.rect, egui::Id::new("pill-body"), Sense::click_and_drag());
             if body.drag_started() { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
             if body.secondary_clicked() { menu_open = !menu_open; }
         });
-        measured = r.response.rect.size();
+        // разом із прозорим полем навколо, де малюється тінь
+        measured = r.response.rect.size() + Vec2::new(28.0, 24.0);
     });
     if close_menu { menu_open = false; }
     ctx.data_mut(|d| d.insert_temp(menu_id, menu_open));
-    if expanded {
-        ctx.request_repaint_after(Duration::from_millis(if running || mode != Mode::Idle { 40 } else { 200 }));
+    if (menu_a > 0.0 && menu_a < 1.0) || (compose_a > 0.0 && compose_a < 1.0) {
+        ctx.request_repaint();
+    } else if expanded {
+        ctx.request_repaint_after(Duration::from_millis(if running || mode != Mode::Idle { 33 } else { 200 }));
     } else {
         ctx.request_repaint_after(Duration::from_millis(500));
     }
