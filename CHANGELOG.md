@@ -5,6 +5,22 @@ All notable changes to STRILA are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Voicing with Gemini Live Translate** (Transcription → dubbing → Live Translate): the video's sound is streamed into
+  live translation sessions, four at a time, in parts of about eight minutes cut at pauses. The translated speech comes
+  back in a voice close to the speaker's and is placed where the original was. There are no separate speech requests,
+  so the daily request limit of the TTS models does not apply; the glossary and translation instructions go in as the
+  session instruction (dropped automatically if the model refuses it). The model takes sound only, not video.
+- **Full-screen subtitles page** (`web/subtitles.html`): open it in any browser to show the MQTT subtitle broadcast on
+  a screen or projector in the app's style. Broker address, topic, channel, text size and layout are kept in the
+  browser; the page connects through the broker's WebSocket port.
+
+### Changed
+- **Daily TTS limit explained and worked around**: on the paid Tier 1 Google allows 100 requests a day for each TTS
+  model, whatever is paid. When one model runs out, voicing continues with the other (Flash and Flash Lite have
+  separate limits) instead of stopping, and the message says when the limit resets. Grouped requests now take up to
+  about 3000 characters, so a two-hour video needs roughly half as many requests.
+
 ## [0.9.0-beta] - 2026-12-22
 
 ### Added

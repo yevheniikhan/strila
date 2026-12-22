@@ -1163,7 +1163,12 @@ fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
                     ctx.note(t("trn.dub_needs_time").into());
                 } else if let Some(orig) = media_input.as_ref().filter(|p| p.is_file()) {
                     let mut dub_opts = spec.dub_opts.clone();
-                    if dub_opts.voice_design && dub_opts.engine != "local" {
+                    if let Some(l) = dub_opts.live.as_mut() {
+                        // глосарій і вказівки перекладу йдуть у живий переклад інструкцією сесії
+                        l.instruction = instruction.chars().take(6000).collect();
+                        l.target = tgt.clone();
+                    }
+                    if dub_opts.voice_design && !matches!(dub_opts.engine.as_str(), "local" | "live") {
                         ctx.step("voices", crate::vtx::StepState::Running);
                         ctx.stage(t("wf.st_voices").into(), 0.9);
                         match crate::dub::design_voices(&client, spec.voicer(), &dub_opts.tts_model, &text_for_summary, orig, &tgt,
@@ -1198,7 +1203,17 @@ fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
                     }
                     let wav = tmp.join(format!("dub_{tgt}.wav"));
                     let n = translated.segments.len();
-                    let (_, tts_failed, tts_reason) = crate::dub::synthesize(&client, &dub_opts, &translated, &wav, &tmp.join("tts"),
+                    let (_, tts_failed, tts_reason) = if let Some(live) = dub_opts.live.as_ref().filter(|_| dub_opts.engine == "live") {
+                        crate::livedub::dub(live, orig, &translated, &wav, &tmp.join("live"), &|done, total, bad| {
+                            let fmt = |x: f64| format!("{}:{:02}", (x as u64) / 60, (x as u64) % 60);
+                            ctx.stage_quiet(tf("wf.st_live_dub", &[&fmt(done), &fmt(total), &bad]), 0.9 + 0.07 * (done / total.max(1.0)) as f32);
+                            ctx.step_progress("tts", (done / total.max(1.0)) as f32);
+                            ctx.step_note("tts", format!("{} / {}", fmt(done), fmt(total)));
+                        }, ctx.cancel).map(|(d, bad, r)| {
+                            if bad > 0 { ctx.note(tf("wf.live_partial", &[&bad])); }
+                            (d, 0, r)
+                        }).map_err(|e| tf("wf.translate_failed", &[&e]))?
+                    } else { crate::dub::synthesize(&client, &dub_opts, &translated, &wav, &tmp.join("tts"),
                         &|i, _, bad| {
                             let msg = if bad > 0 { tf("trn.st_tts_nf", &[&i, &n, &bad]) } else { tf("trn.st_tts_n", &[&i, &n]) };
                             // у журнал етапу раз на 50 фраз, рядок стану й картка етапу щоразу
@@ -1206,7 +1221,10 @@ fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
                             else { ctx.stage_quiet(msg, 0.9 + 0.07 * i as f32 / n.max(1) as f32); }
                             ctx.step_progress("tts", i as f32 / n.max(1) as f32);
                             ctx.step_note("tts", if bad > 0 { format!("{i} / {n} · ✗ {bad}") } else { format!("{i} / {n}") });
-                        }, ctx.cancel).map_err(|e| if dub_opts.engine == "local" { tf("wf.local_failed", &[&dub_opts.local_url, &e]) } else { e })?;
+                        }, ctx.cancel).map_err(|e| if dub_opts.engine == "local" { tf("wf.local_failed", &[&dub_opts.local_url, &e]) } else { e })? };
+                    if tts_failed == 0 && !tts_reason.is_empty() {
+                        ctx.note(tts_reason.clone());
+                    }
                     if tts_failed > 0 {
                         ctx.note(tf("wf.tts_partial", &[&tts_failed]));
                         if !tts_reason.is_empty() { ctx.note(tf("wf.tts_reason", &[&tts_reason])); }

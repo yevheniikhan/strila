@@ -13,6 +13,7 @@ pub mod duplex;
 pub mod gemini;
 pub mod genai;
 pub mod i18n;
+pub mod livedub;
 pub mod livetx;
 pub mod localtts;
 pub mod logging;

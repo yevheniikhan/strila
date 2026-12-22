@@ -1198,6 +1198,30 @@ pub(crate) mod engine_tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn live_dub_window_collects_translated_speech() {
+        let beh = Arc::new(Behaviour { reject_instruction: true, ..Default::default() });
+        let url = fake_server(beh.clone()).await;
+        let cfg = crate::livedub::LiveDubCfg {
+            endpoint: Arc::new(move || Ok(Endpoint { url: url.clone(), model_path: "models/test".into(), headers: vec![], label: "fake".into() })),
+            target: "uk".into(), instruction: "Glossary: tram = трамвай".into(), parallel: 1,
+        };
+        let use_instr = AtomicBool::new(true);
+        let streamed = std::sync::atomic::AtomicU64::new(0);
+        let cancel = AtomicBool::new(false);
+        // 1,5 с звуку 16 кГц
+        let (pcm, text) = crate::livedub::run_window(&cfg, vec![0u8; 48_000], &use_instr, &streamed, &cancel).await.unwrap();
+        assert!(!pcm.is_empty(), "no translated audio");
+        assert!(text.contains("слово"), "{text}");
+        assert_eq!(streamed.load(Ordering::Relaxed), 1500);
+        // сервер відхилив інструкцію: другий раз без неї
+        assert!(!use_instr.load(Ordering::Relaxed));
+        let c = beh.connects.lock().unwrap();
+        assert_eq!(c.len(), 2);
+        assert!(c[1]["setup"].get("systemInstruction").is_none());
+        assert_eq!(c[1]["setup"]["generationConfig"]["translationConfig"]["targetLanguageCode"], "uk");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn goaway_resume_uses_handle() {
         let mut s = Settings::default();
         s.session_strategy = "resume".into();

@@ -176,15 +176,18 @@ impl App {
         }
         if s.trn_dub && media {
             ui.add_space(4.0);
-            let eng = [("gemini", "Gemini TTS".to_string()), ("local", t("vt.local_server").to_string())];
+            let eng = [("gemini", "Gemini TTS".to_string()), ("live", t("vt.live_engine").to_string()), ("local", t("vt.local_server").to_string())];
             row(ui, p, t("vt.tts_engine"), |ui| segmented(ui, p, &mut s.trn_tts_engine, &eng, None));
+        }
+        if s.trn_dub && media && s.trn_tts_engine == "live" {
+            hint(ui, p, &tf("vt.live_hint", &[&crate::livedub::PARALLEL]));
         }
         if s.trn_dub && media && s.trn_tts_engine == "local" {
             self.local_tts_installer(ui, p, s);
             self.local_server(ui, p, "tts", &mut s.local_tts_url, &mut s.local_tts_model, Some(&mut s.local_tts_voice));
             hint(ui, p, t("vt.local_tts_hint"));
         }
-        if s.trn_dub && media && s.trn_tts_engine != "local" {
+        if s.trn_dub && media && s.trn_tts_engine == "gemini" {
             row(ui, p, t("trn.tts_model"), |ui| {
                 model_combo(ui, p, "trn-tts", &mut s.trn_tts_model, "tts");
             });
@@ -202,8 +205,12 @@ impl App {
             row(ui, p, t("trn.style"), |ui| ui.add(egui::TextEdit::singleline(&mut s.trn_tts_style).desired_width(ui.available_width())));
         }
         if s.trn_dub && media {
-            row(ui, p, t("trn.max_speed"), |ui| ui.add(egui::Slider::new(&mut s.trn_max_speed, 1.0..=1.6).step_by(0.05).suffix("×")));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.trn_tts_group, t("trn.tts_group")).on_hover_text(t("trn.tts_group_tip")));
+            if s.trn_tts_engine != "live" {
+                row(ui, p, t("trn.max_speed"), |ui| ui.add(egui::Slider::new(&mut s.trn_max_speed, 1.0..=1.6).step_by(0.05).suffix("×")));
+            }
+            if s.trn_tts_engine == "gemini" {
+                row(ui, p, "", |ui| ui.checkbox(&mut s.trn_tts_group, t("trn.tts_group")).on_hover_text(t("trn.tts_group_tip")));
+            }
             row(ui, p, "", |ui| ui.add_enabled(crate::stems::AVAILABLE, egui::Checkbox::new(&mut s.trn_bg_separate, t("trn.bg_separate"))));
             if !crate::stems::AVAILABLE {
                 hint(ui, p, t("stems.unavailable"));
@@ -1058,7 +1065,18 @@ impl App {
                 speaker_voices: if s.trn_diarization { speaker_voices } else { vec![] },
                 style: s.trn_tts_style.clone(),
                 max_speed: s.trn_max_speed,
-                group_chars: if s.trn_tts_group { 1500 } else { 0 },
+                group_chars: if s.trn_tts_group { 3000 } else { 0 },
+                live: (s.trn_tts_engine == "live").then(|| {
+                    let mut st = s.clone();
+                    if !st.model.contains("translate") { st.model = crate::config::DEFAULT_MODEL.into(); }
+                    let sec = self.sh.secrets.clone();
+                    crate::livedub::LiveDubCfg {
+                        endpoint: std::sync::Arc::new(move || crate::gemini::build_endpoint(&st, &sec).map_err(|e| e.to_string())),
+                        target: s.trn_target_lang.clone(),
+                        instruction: String::new(),
+                        parallel: crate::livedub::PARALLEL,
+                    }
+                }),
                 engine: s.trn_tts_engine.clone(),
                 local_url: s.local_tts_url.trim().to_string(),
                 local_model: s.local_tts_model.trim().to_string(),
@@ -1542,7 +1560,7 @@ impl App {
         } else {
             row(ui, p, t("wf.translate"), |ui| model_combo(ui, p, "m-tr", &mut s.trn_translate_model, "text"));
         }
-        if s.trn_tts_engine != "local" {
+        if s.trn_tts_engine == "gemini" {
             row(ui, p, t("wf.voices"), |ui| model_combo(ui, p, "m-voice", &mut s.trn_voice_model, "text"));
             row(ui, p, t("wf.tts"), |ui| model_combo(ui, p, "m-tts", &mut s.trn_tts_model, "tts"));
         }

@@ -133,8 +133,11 @@ pub fn estimate(s: &Settings) -> (f64, f64) {
             let pass = tok(&s.trn_translate_model, 900.0, 320.0 * th);
             usd += pass * if s.trn_review { 2.0 } else { 1.0 };
         }
-        if s.trn_dub && s.trn_tts_engine != "local" {
+        if s.trn_dub && s.trn_tts_engine == "gemini" {
             usd += tok(&s.trn_tts_model, 320.0, 25.0 * 60.0 * 0.85);
+        }
+        if s.trn_dub && s.trn_tts_engine == "live" {
+            usd += 60.0 * crate::costs::live_per_min(crate::config::DEFAULT_MODEL);
         }
         usd
     };
@@ -219,11 +222,13 @@ pub fn plan(spec: &JobSpec) -> Vec<Step> {
         v.push(step("translate", d));
     }
     if spec.dub {
-        if spec.dub_opts.engine != "local" && spec.dub_opts.voice_design {
+        if !matches!(spec.dub_opts.engine.as_str(), "local" | "live") && spec.dub_opts.voice_design {
             v.push(step("voices", format!("{} → Voice design", spec.voicer())));
         }
         let d = if spec.dub_opts.engine == "local" {
             format!("{} · {}", spec.dub_opts.local_model, t("wf.local"))
+        } else if spec.dub_opts.engine == "live" {
+            format!("{} · ×{}", crate::config::DEFAULT_MODEL, crate::livedub::PARALLEL)
         } else {
             spec.dub_opts.tts_model.clone()
         };

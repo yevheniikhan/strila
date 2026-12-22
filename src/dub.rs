@@ -293,6 +293,8 @@ pub struct DubOpts {
     pub designed: Vec<(String, String)>,
     /// скільки знаків тексту найбільше в одному запиті озвучки (кілька фраз разом; 0: по одній фразі)
     pub group_chars: usize,
+    /// озвучення живим перекладом (engine = «live»)
+    pub live: Option<crate::livedub::LiveDubCfg>,
 }
 
 fn atempo(samples: &[i16], ratio: f32, tmp: &Path) -> Option<Vec<i16>> {
@@ -490,6 +492,11 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
     let state: Mutex<Vec<Option<Result<usize, String>>>> = Mutex::new(vec![None; n]);
     let pause_until: Mutex<Instant> = Mutex::new(Instant::now());
     let fatal: Mutex<Option<String>> = Mutex::new(None);
+    // модель озвучки зараз; добовий ліміт рахується окремо для кожної моделі, тож після вичерпання
+    // однієї переходимо на іншу (lite), а не зупиняємося
+    let model: Mutex<String> = Mutex::new(o.tts_model.clone());
+    let exhausted: Mutex<Vec<String>> = Mutex::new(vec![]);
+    let switched: Mutex<Vec<String>> = Mutex::new(vec![]);
 
     // частини, що вже озвучені: окремі фрази з кешу (попередні запуски) або шматки груп у теці pieces
     let pieces = tmp.join("pieces");
@@ -518,6 +525,7 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
     // один прохід пулу потоків: одиниця роботи це група сусідніх фраз (або одна фраза)
     let run = |todo: &[usize], threads: usize, group_chars: usize| {
         let groups = if group_chars > 0 { group_phrases(&texts, &voices, todo, group_chars) } else { todo.iter().map(|&i| vec![i]).collect() };
+        log::info!("tts: {} phrases in {} requests", todo.len(), groups.len());
         let next = AtomicUsize::new(0);
         std::thread::scope(|sc| {
             let mut hs = vec![];
@@ -533,7 +541,9 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
                         std::thread::sleep(wait.min(std::time::Duration::from_millis(300)));
                     }
                     let joined = g.iter().map(|&i| texts[i]).collect::<Vec<_>>().join("\n");
-                    match speak(client, o, &joined, &voices[g[0]], tmp, cancel) {
+                    let mut oc = o.clone();
+                    oc.tts_model = model.lock().unwrap().clone();
+                    match speak(client, &oc, &joined, &voices[g[0]], tmp, cancel) {
                         Ok(pcm) => {
                             let parts = if g.len() == 1 { vec![pcm] }
                                 else { split_by_silence(&pcm, &g.iter().map(|&i| texts[i].chars().count()).collect::<Vec<_>>()) };
@@ -545,8 +555,22 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
                             }
                         }
                         Err(e) => {
-                            if crate::genai::is_daily_quota(&e) {
-                                *fatal.lock().unwrap() = Some(crate::i18n::tf("dub.daily_quota", &[&o.tts_model, &short_reason(&e)]));
+                            if crate::genai::is_daily_quota(&e) && o.engine != "local" {
+                                let mut ex = exhausted.lock().unwrap();
+                                if !ex.contains(&oc.tts_model) { ex.push(oc.tts_model.clone()); }
+                                let mut cur = model.lock().unwrap();
+                                if *cur == oc.tts_model {
+                                    match crate::genai::TTS_MODELS.iter().find(|m| !ex.iter().any(|x| x == *m)) {
+                                        Some(m) => {
+                                            log::warn!("tts: daily limit of {} reached, switching to {m}", cur);
+                                            switched.lock().unwrap().push(crate::i18n::tf("dub.model_switch", &[&*cur, m]));
+                                            *cur = m.to_string();
+                                        }
+                                        None => {
+                                            *fatal.lock().unwrap() = Some(crate::i18n::tf("dub.daily_quota", &[&ex.join(", "), &short_reason(&e)]));
+                                        }
+                                    }
+                                }
                             } else if e.contains("429") || e.contains("RESOURCE_EXHAUSTED") || e.to_lowercase().contains("quota") {
                                 *pause_until.lock().unwrap() = Instant::now() + RATE_PAUSE;
                             }
@@ -603,7 +627,11 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
     if failed * 2 > n && n > 4 {
         return Err(reasons.first().map(|r| r.0.clone()).unwrap_or_else(|| "speech synthesis failed".into()));
     }
-    let reason = reasons.first().map(|r| r.0.clone()).unwrap_or_default();
+    let mut reason = reasons.first().map(|r| r.0.clone()).unwrap_or_default();
+    let sw = switched.into_inner().unwrap();
+    if !sw.is_empty() {
+        reason = if reason.is_empty() { sw.join("; ") } else { format!("{}; {reason}", sw.join("; ")) };
+    }
 
     // 3) зведення доріжки з кешу, вікнами (план зсувів рахується на вікно)
     let spec = hound::WavSpec { channels: 1, sample_rate: TTS_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
