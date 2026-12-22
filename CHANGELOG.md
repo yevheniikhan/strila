@@ -3,7 +3,7 @@
 All notable changes to STRILA are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.9.1-beta] - 2026-12-22
 
 ### New look, in the spirit of Linear
 - Whole interface redone on one design system: neutral greys with a single indigo accent, colour only where it means something (recording, errors, reverse direction).
