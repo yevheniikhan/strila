@@ -656,6 +656,9 @@ impl Shared {
         let on = {
             let mut g = self.settings.lock().unwrap();
             g.parallel_reverse = !g.parallel_reverse;
+            if matches!(g.live_mode.as_str(), "translate" | "duplex") {
+                g.live_mode = if g.parallel_reverse { "duplex" } else { "translate" }.into();
+            }
             g.parallel_reverse
         };
         self.save_settings();
@@ -696,6 +699,47 @@ impl Shared {
 
     pub fn toggle_run(&self) {
         if self.is_running() { self.stop() } else { self.start() }
+    }
+
+    /// Що зараз запущено: meeting | captions | translate | "" (нічого).
+    pub fn active_job(&self) -> &'static str {
+        if self.meeting_info().is_some() { "meeting" }
+        else if self.captions_on() { "captions" }
+        else if self.is_running() || self.live.lock().unwrap().running { "translate" }
+        else { "" }
+    }
+
+    /// «Почати / Стоп» (F9): зупиняє те, що йде, або запускає вибраний режим.
+    pub fn toggle_selected(self: &Arc<Self>) {
+        match self.active_job() {
+            "meeting" => return self.toggle_meeting(),
+            "captions" => return self.toggle_captions(),
+            "translate" => return self.toggle_run(),
+            _ => {}
+        }
+        let mode = self.settings.lock().unwrap().live_mode.clone();
+        match mode.as_str() {
+            "captions" => self.toggle_captions(),
+            "meeting" => self.toggle_meeting(),
+            m => {
+                self.settings.lock().unwrap().parallel_reverse = m == "duplex";
+                self.start();
+            }
+        }
+    }
+
+    /// Вибір режиму на вкладці «Наживо». Між перекладом і розмовою можна перемикатися й посеред сесії.
+    pub fn select_mode(self: &Arc<Self>, mode: &str) {
+        let job = self.active_job();
+        if job == "translate" && matches!(mode, "translate" | "duplex") {
+            let on = self.settings.lock().unwrap().parallel_reverse;
+            if on != (mode == "duplex") { self.toggle_mic_reply(); }
+        } else if !job.is_empty() {
+            return;
+        }
+        let mut g = self.settings.lock().unwrap();
+        g.live_mode = mode.to_string();
+        if matches!(mode, "translate" | "duplex") { g.parallel_reverse = mode == "duplex"; }
     }
 
     /// Перезапуск поточної розмови з новими налаштуваннями (модель, мови).

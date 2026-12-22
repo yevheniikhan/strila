@@ -63,8 +63,14 @@ pub struct Settings {
     pub dark_theme: bool,
     /// плаваючий віджет-пігулка внизу екрана (стан, рівень звуку, меню)
     pub pill_enabled: bool,
+    /// що запускає «Почати» (F9): translate | duplex | captions | meeting
+    pub live_mode: String,
+    /// простий вигляд налаштувань (рідкісні розділи сховано, їх видно в розширеному вигляді й через Ctrl+K)
+    pub ui_simple: bool,
     /// над пігулкою картка з останнім рядком перекладу
     pub pill_caption: bool,
+    /// розмір пігулки під час роботи: full | compact | mini (під курсором завжди повна)
+    pub pill_size: String,
     /// позиція пігулки (центр низу, логічні пікселі); -1 = по центру внизу основного екрана
     pub pill_x: f32,
     pub pill_y: f32,
@@ -378,7 +384,10 @@ impl Default for Settings {
             ui_lang: "uk".into(),
             dark_theme: true,
             pill_enabled: true,
+            live_mode: "translate".into(),
+            ui_simple: true,
             pill_caption: false,
+            pill_size: "full".into(),
             pill_x: -1.0,
             pill_y: -1.0,
             backend: BACKEND_GEMINI_KEY.into(),
@@ -747,6 +756,9 @@ impl Settings {
             // 0.9: новий інтерфейс, темна тема й пігулка за замовчуванням
             self.dark_theme = true;
             self.pill_enabled = true;
+        }
+        if !matches!(self.live_mode.as_str(), "translate" | "duplex" | "captions" | "meeting") {
+            self.live_mode = if self.parallel_reverse { "duplex" } else { "translate" }.into();
         }
         if self.config_rev < 3 {
             // 0.9: керування й «Написати й озвучити» зібрано в пігулці; стару плаваючу панель вимкнено

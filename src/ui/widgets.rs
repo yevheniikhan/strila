@@ -80,6 +80,14 @@ impl Pal {
     }
 }
 
+/// Простий вигляд налаштувань: розділи з ADVANCED сховано (їх видно в розширеному вигляді й через Ctrl+K).
+pub static SIMPLE_UI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Скільки розділів сховано на поточній сторінці (рахується під час малювання).
+pub static HIDDEN_SECTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Розділи для досвідчених: тонке налаштування, що рідко потрібне щодня.
+pub const ADVANCED: &[&str] = &["aud-pass", "aud-rev", "aud-eco", "sub-fx", "sub-src", "sub-win", "sub-panel", "sub-mqtt2",
+    "ses-price", "trn-gloss", "trn-tools", "trn-whisper", "trn-maint", "vt-models", "dx-set", "conn-vertex"];
+
 /// Радіус кутів кнопок і полів.
 pub const R: f32 = 8.0;
 
@@ -436,6 +444,11 @@ pub fn readout(ui: &mut Ui, p: &Pal, label: &str, value: &str, value_col: Color3
 
 /// Заголовок секції інспектора: верхня лінія + назва великими літерами; повертає стан розгортання.
 pub fn section_header(ui: &mut Ui, p: &Pal, id: &str, title: &str, default_open: bool) -> bool {
+    use std::sync::atomic::Ordering;
+    if SIMPLE_UI.load(Ordering::Relaxed) && ADVANCED.contains(&id) {
+        HIDDEN_SECTIONS.fetch_add(1, Ordering::Relaxed);
+        return false;
+    }
     let key = egui::Id::new(("sec", id));
     let mut open = ui.data_mut(|d| *d.get_persisted_mut_or(key, default_open));
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
@@ -539,4 +552,27 @@ pub fn nav_group(ui: &mut Ui, p: &Pal, label: &str) {
         ui.label(RichText::new(label).font(semibold(11.5)).color(p.text3));
     });
     ui.add_space(2.0);
+}
+
+/// Підвал сторінки налаштувань: скільки розділів сховано в простому вигляді й перемикач вигляду.
+/// Повертає true, якщо треба перемкнути вигляд.
+pub fn detail_footer(ui: &mut Ui, p: &Pal) -> bool {
+    use std::sync::atomic::Ordering;
+    let hidden = HIDDEN_SECTIONS.swap(0, Ordering::Relaxed);
+    let simple = SIMPLE_UI.load(Ordering::Relaxed);
+    if simple && hidden == 0 { return false; }
+    ui.add_space(14.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
+    let painter = ui.painter();
+    painter.rect_filled(rect, R + 2.0, if resp.hovered() { p.hover } else { p.raised });
+    let (title, sub) = if simple {
+        (crate::i18n::tf("ui.more_sections", &[&hidden]), crate::i18n::t("ui.more_sections_sub"))
+    } else {
+        (crate::i18n::t("ui.simple_view").to_string(), crate::i18n::t("ui.simple_view_sub"))
+    };
+    paint_icon(painter, Rect::from_center_size(Pos2::new(rect.left() + 20.0, rect.center().y), Vec2::splat(15.0)),
+               if simple { Icon::ChevronDown } else { Icon::ChevronRight }, p.accent);
+    painter.text(Pos2::new(rect.left() + 38.0, rect.center().y - 8.0), Align2::LEFT_CENTER, title, semibold(13.0), p.text);
+    painter.text(Pos2::new(rect.left() + 38.0, rect.center().y + 9.0), Align2::LEFT_CENTER, sub, ui_font(11.5), p.text3);
+    resp.clicked()
 }

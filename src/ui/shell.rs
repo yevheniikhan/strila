@@ -35,8 +35,24 @@ pub(super) struct Palette {
 #[derive(Clone, Copy, PartialEq)]
 enum Cmd {
     Run, Swap, Pause, Voice, MicReply, Captions, Meeting, Overlay, Panel, SpeakWidget, Pill, PillCaption, Theme, Live,
-    Open(Page), NewDialogue, OpenFolder,
+    Open(Page), NewDialogue, OpenFolder, Section(Page, &'static str),
 }
+
+/// Розділи налаштувань для пошуку (Ctrl+K): сторінка, id розділу, ключ назви.
+const SECTIONS: &[(Page, &str, &str)] = &[
+    (Page::Connection, "conn-method", "conn.method"), (Page::Connection, "conn-key", "conn.gemini_key"),
+    (Page::Connection, "conn-model", "conn.model"), (Page::Connection, "conn-instr", "instr.title"),
+    (Page::Audio, "aud-src", "aud.source"), (Page::Audio, "aud-pass", "pass.title"), (Page::Audio, "aud-out", "aud.voice"),
+    (Page::Audio, "aud-rev", "aud.reverse"), (Page::Audio, "aud-vmic", "vmic.title"), (Page::Audio, "aud-eco", "aud.economy"),
+    (Page::Subtitles, "sub-mode", "sm.h"), (Page::Subtitles, "sub-style", "sub.style"), (Page::Subtitles, "sub-text", "sub.text"),
+    (Page::Subtitles, "sub-fx", "sub.effects"), (Page::Subtitles, "sub-src", "sub.source"), (Page::Subtitles, "sub-win", "sub.window"),
+    (Page::Subtitles, "sub-mqtt", "mq.title"), (Page::Subtitles, "sub-mqtt2", "mq.title2"),
+    (Page::Session, "ses-long", "ses.long"), (Page::Session, "ses-timer", "tmr.title"), (Page::Session, "ses-price", "ses.prices"),
+    (Page::Transcribe, "trn-src", "trn.h_source"), (Page::Transcribe, "trn-asr", "trn.h_asr"), (Page::Transcribe, "trn-dub", "trn.h_dub"),
+    (Page::Transcribe, "trn-gloss", "trn.h_glossary"), (Page::Transcribe, "trn-meet", "meet.h"), (Page::Transcribe, "trn-cap", "cap.h"),
+    (Page::Transcribe, "trn-whisper", "whisper.h"), (Page::Transcribe, "vt-models", "cat.h"), (Page::Transcribe, "trn-maint", "upd.h"),
+    (Page::Speak, "spk-opts", "spk.opts"),
+];
 
 impl App {
     /// Перехід до сторінки: робочі відкриваються в центрі, налаштування висуваються праворуч.
@@ -50,7 +66,7 @@ impl App {
 
     // ================================================================ бічна панель
     pub(super) fn sidebar(&mut self, ui: &mut egui::Ui, p: &Pal) {
-        let running = self.sh.is_running() || self.sh.live.lock().unwrap().running;
+        let running = !self.sh.active_job().is_empty();
         let s = self.sh.settings.lock().unwrap().clone();
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.add_space(14.0);
@@ -74,8 +90,11 @@ impl App {
             if resp.clicked() { self.open_palette(); }
         }
         ui.add_space(8.0);
-        // старт / стоп
+        // старт / стоп вибраного режиму
         {
+            let job = self.sh.active_job();
+            let mode_key = match job { "" => s.live_mode.clone(), "translate" if s.parallel_reverse => "duplex".into(), j => j.to_string() };
+            let start_label = format!("{} · {}", t("btn.start"), t(&format!("mode.{mode_key}")));
             let (label, col) = if running { (t("nav.stop_live"), p.err) } else { (t("nav.start_live"), if p.dark { Color32::from_rgb(0xF1, 0xF3, 0xF6) } else { Color32::from_rgb(0x16, 0x18, 0x1D) }) };
             let fg = if running || !p.dark { Color32::WHITE } else { Color32::from_rgb(0x16, 0x18, 0x1D) };
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
@@ -87,11 +106,12 @@ impl App {
             } else {
                 painter.circle_filled(dot, 4.5, Color32::from_rgb(0xF0, 0x5A, 0x5A));
             }
-            painter.text(Pos2::new(rect.left() + 32.0, rect.center().y), egui::Align2::LEFT_CENTER, label, semibold(14.0), fg);
+            painter.text(Pos2::new(rect.left() + 32.0, rect.center().y), egui::Align2::LEFT_CENTER,
+                         if running { label.to_string() } else { start_label.clone() }, semibold(14.0), fg);
             painter.text(Pos2::new(rect.right() - 12.0, rect.center().y), egui::Align2::RIGHT_CENTER, "F9", mono(11.0), fg.gamma_multiply(0.7));
-            if resp.clicked() {
+            if resp.on_hover_text(t(&format!("mode.{mode_key}_tip"))).clicked() {
                 self.save();
-                self.sh.toggle_run();
+                self.sh.toggle_selected();
             }
         }
         ui.add_space(10.0);
@@ -180,6 +200,10 @@ impl App {
                         Page::Dialogue => self.page_dialogue(ui, p),
                         _ => {}
                     }
+                    if detail_footer(ui, p) {
+                        let mut g = self.sh.settings.lock().unwrap();
+                        g.ui_simple = !g.ui_simple;
+                    }
                     ui.add_space(28.0);
                 });
             });
@@ -217,12 +241,22 @@ impl App {
             v.push(("cmd.k_page", t(key).to_string(), "", Cmd::Open(*pg)));
         }
         v.push(("cmd.k_page", t("nav.local_voice").to_string(), "", Cmd::Open(Page::Transcribe)));
+        for (pg, id, key) in SECTIONS {
+            let page_name = MAIN_PAGES.iter().chain(SETTINGS_PAGES.iter()).find(|x| x.0 == *pg).map(|x| t(x.2)).unwrap_or("");
+            v.push(("cmd.k_setting", format!("{page_name} › {}", t(key)), "", Cmd::Section(*pg, id)));
+        }
         v
     }
 
-    fn run_cmd(&mut self, c: Cmd) {
+    fn run_cmd(&mut self, ctx: &egui::Context, c: Cmd) {
         match c {
-            Cmd::Run => { self.save(); self.sh.toggle_run(); }
+            Cmd::Section(pg, id) => {
+                // розкрити розділ (і показати розширений вигляд, якщо розділ із тонких налаштувань)
+                if ADVANCED.contains(&id) { self.sh.settings.lock().unwrap().ui_simple = false; }
+                ctx.data_mut(|d| d.insert_persisted(egui::Id::new(("sec", id)), true));
+                if is_main(pg) { self.go(Some(pg)); } else { self.insp = Some(pg); }
+            }
+            Cmd::Run => { self.save(); self.sh.toggle_selected(); }
             Cmd::Swap => self.sh.toggle_direction(),
             Cmd::Pause => self.sh.toggle_pause(),
             Cmd::Voice => self.sh.toggle_voice(),
@@ -316,7 +350,7 @@ impl App {
         }
         if let Some(c) = run {
             self.palette.open = false;
-            self.run_cmd(c);
+            self.run_cmd(ctx, c);
         }
     }
 }

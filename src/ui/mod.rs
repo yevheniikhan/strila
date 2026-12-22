@@ -416,7 +416,7 @@ impl App {
         }
         if f7 { self.sh.toggle_mic_reply(); }
         if f8 { self.sh.toggle_direction(); }
-        if f9 { self.save(); self.sh.toggle_run(); }
+        if f9 { self.save(); self.sh.toggle_selected(); }
         if f10 { self.sh.toggle_pause(); }
         if f11 { self.sh.toggle_voice(); }
         if ctrl_l {
@@ -443,65 +443,129 @@ impl App {
         let paused = self.sh.ctrl.paused.load(std::sync::atomic::Ordering::Relaxed);
         let running = running || live_running;
         // у вузькому вікні перемикачі лишаються самими значками (назва в підказці), щоб нічого не накладалось
-        let compact = ui.available_width() < 1320.0;
+        let compact = ui.available_width() < 940.0;
         let lbl = |s: &'static str| if compact { "" } else { s };
         let tip = |name: &str, extra: &str| if compact { format!("{name} · {extra}") } else { extra.to_string() };
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            // старт/стоп
-            let (icon, label, variant) = if running { (Icon::Stop, t("btn.stop"), 2) } else { (Icon::Play, t("btn.start"), 1) };
-            if button(ui, p, Some(icon), label, variant, 104.0, 32.0).on_hover_text("F9").clicked() {
-                self.save();
-                self.sh.toggle_run();
-            }
-            ui.add_space(4.0);
-            // напрямок
-            let (fwd, rev) = if s.is_reverse() {
-                (format!("{} → {}", e.target_lang.to_uppercase(), e.source_lang.to_uppercase()),
-                 format!("{} → {}", e.source_lang.to_uppercase(), e.target_lang.to_uppercase()))
-            } else {
-                (format!("{} → {}", e.source_lang.to_uppercase(), e.target_lang.to_uppercase()),
-                 format!("{} → {}", e.target_lang.to_uppercase(), e.source_lang.to_uppercase()))
+            // ---------- режим словами: що запускає «Почати» (F9)
+            let job = self.sh.active_job();
+            let shown_mode = match job {
+                "meeting" => "meeting".to_string(),
+                "captions" => "captions".to_string(),
+                "translate" => if s.parallel_reverse { "duplex".into() } else { "translate".into() },
+                _ => s.live_mode.clone(),
             };
-            if s.parallel_reverse {
-                // обидва напрямки: кнопка міняє мови місцями (співрозмовник ⇄ я) і перезапускає пару сесій
-                let both = format!("{} ⇄ {}", s.source_lang.to_uppercase(), s.target_lang.to_uppercase());
-                let tip = format!("{} · F8", tf("dir.both_tip", &[&s.source_lang.to_uppercase(), &s.target_lang.to_uppercase()]));
-                if button(ui, p, Some(Icon::Swap), &both, 1, 110.0, 32.0).on_hover_text(tip).clicked() {
-                    self.sh.toggle_direction();
+            let modes = [("translate", Icon::Speaker, t("mode.translate"), t("mode.translate_tip")),
+                         ("duplex", Icon::Duplex, t("mode.duplex"), t("mode.duplex_tip")),
+                         ("captions", Icon::Subtitles, t("mode.captions"), t("mode.captions_tip")),
+                         ("meeting", Icon::Document, t("mode.meeting"), t("mode.meeting_tip"))];
+            {
+                let font = semibold(12.5);
+                let widths: Vec<f32> = modes.iter().map(|m| if compact { 34.0 } else {
+                    ui.painter().layout_no_wrap(m.2.to_string(), font.clone(), p.text).size().x + 40.0 }).collect();
+                let total: f32 = widths.iter().sum::<f32>() + 6.0;
+                let (track, tr) = ui.allocate_exact_size(Vec2::new(total, 36.0), Sense::hover());
+                ui.painter().rect_filled(track, R + 2.0, p.raised);
+                let mut x = track.left() + 3.0;
+                for (i, (code, icon, label, tipx)) in modes.iter().enumerate() {
+                    let rect = Rect::from_min_size(Pos2::new(x, track.top() + 3.0), Vec2::new(widths[i], 30.0));
+                    x += widths[i];
+                    let sel = shown_mode == *code;
+                    // посеред роботи можна перемикатися лише між перекладом і розмовою
+                    let enabled = job.is_empty() || (job == "translate" && matches!(*code, "translate" | "duplex"));
+                    let resp = ui.interact(rect, tr.id.with(i), if enabled { Sense::click() } else { Sense::hover() });
+                    let painter = ui.painter();
+                    if sel {
+                        painter.rect_filled(rect, R, if !job.is_empty() { p.err } else { p.panel });
+                        if job.is_empty() { painter.rect_stroke(rect, R, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside); }
+                    } else if resp.hovered() && enabled {
+                        painter.rect_filled(rect, R, p.hover);
+                    }
+                    let fg = if sel && !job.is_empty() { Color32::WHITE } else if sel { p.text } else if enabled { p.text2 } else { p.text3.gamma_multiply(0.7) };
+                    let ix = if compact { rect.center().x } else { rect.left() + 16.0 };
+                    paint_icon(painter, Rect::from_center_size(Pos2::new(ix, rect.center().y), Vec2::splat(14.0)), *icon, fg);
+                    if !compact {
+                        painter.text(Pos2::new(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, *label, if sel { font.clone() } else { ui_font(12.5) }, fg);
+                    }
+                    let why = if enabled { tipx.to_string() } else { format!("{tipx}\n{}", t("mode.busy")) };
+                    if resp.on_hover_text(if compact { format!("{label} · {why}") } else { why }).clicked() && !sel {
+                        self.sh.select_mode(code);
+                    }
+                }
+            }
+            // ---------- мови (для перекладу й розмови)
+            if matches!(shown_mode.as_str(), "translate" | "duplex") {
+                if s.parallel_reverse {
+                    let both = format!("{} ⇄ {}", s.source_lang.to_uppercase(), s.target_lang.to_uppercase());
+                    let tip = format!("{} · F8", tf("dir.both_tip", &[&s.source_lang.to_uppercase(), &s.target_lang.to_uppercase()]));
+                    if button(ui, p, Some(Icon::Swap), &both, 0, 104.0, 36.0).on_hover_text(tip).clicked() {
+                        self.sh.toggle_direction();
+                    }
+                } else {
+                    // поточний напрямок однією кнопкою: клік міняє мови місцями (F8)
+                    let cur = format!("{} → {}", e.source_lang.to_uppercase(), e.target_lang.to_uppercase());
+                    let col = if s.is_reverse() { p.reverse } else { p.accent };
+                    let lw = ui.painter().layout_no_wrap(cur.clone(), semibold(13.0), Color32::WHITE).size().x;
+                    let (br, bresp) = ui.allocate_exact_size(Vec2::new(lw + 44.0, 36.0), Sense::click());
+                    ui.painter().rect_filled(br, R + 2.0, if bresp.hovered() { p.hover } else { p.raised });
+                    ui.painter().text(Pos2::new(br.left() + 12.0, br.center().y), Align2::LEFT_CENTER, &cur, semibold(13.0), col);
+                    paint_icon(ui.painter(), Rect::from_center_size(Pos2::new(br.right() - 16.0, br.center().y), Vec2::splat(13.0)), Icon::Swap, p.text2);
+                    if bresp.on_hover_text(format!("{} · F8", t("aud.reverse"))).clicked() { self.sh.toggle_direction(); }
                 }
             } else {
-                let mut d = s.direction.clone();
-                let r = ui.scope(|ui| segmented(ui, p, &mut d, &[("forward", fwd), ("reverse", rev)], Some(&[p.accent, p.reverse])));
-                if r.inner {
-                    self.sh.toggle_direction();
-                }
-                r.response.on_hover_text(format!("{} · F8", t("aud.reverse")));
+                let lang = s.source_lang.to_uppercase();
+                ui.label(RichText::new(if shown_mode == "captions" { tf("mode.lang_of", &[&lang]) } else { t("mode.no_translation").to_string() })
+                    .font(ui_font(12.5)).color(p.text3));
             }
-            // моя відповідь: паралельна сесія з мікрофона, вмикається й посеред розмови
-            let mic_on = s.parallel_reverse;
-            let mic_tip = format!("{} · F7", tf("tog.mic_tip", &[&e.target_lang.to_uppercase(), &e.source_lang.to_uppercase()]));
-            if toggle(ui, p, if mic_on { Icon::Mic } else { Icon::MicOff }, lbl(t("tog.mic")), mic_on, &tip(t("tog.mic"), &mic_tip)).clicked() {
-                self.sh.toggle_mic_reply();
+            ui.add_space(2.0);
+            // ---------- головна кнопка: «Почати» або «Стоп» з часом
+            {
+                let active = !job.is_empty();
+                let secs = match job {
+                    "meeting" => self.sh.meeting_info().map(|m| m.0).unwrap_or(0.0),
+                    "captions" => self.sh.captions_meter().0,
+                    "translate" => metrics.as_ref().map(|m| m.elapsed).unwrap_or(0.0),
+                    _ => 0.0,
+                };
+                let label = if active { format!("{} · {}", t("btn.stop"), fmt_hms(secs)) } else { t("btn.start").to_string() };
+                let lw = ui.painter().layout_no_wrap(label.clone(), semibold(13.5), Color32::WHITE).size().x;
+                let (br, bresp) = ui.allocate_exact_size(Vec2::new((lw + 48.0).max(112.0), 36.0), Sense::click());
+                let base = if active { p.err } else { p.accent };
+                ui.painter().rect_filled(br, R + 2.0, if bresp.hovered() { base.gamma_multiply(0.88) } else { base });
+                let ic = Pos2::new(br.left() + 20.0, br.center().y);
+                if active {
+                    ui.painter().rect_filled(Rect::from_center_size(ic, Vec2::splat(10.0)), 2.0, Color32::WHITE);
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+                } else {
+                    paint_icon(ui.painter(), Rect::from_center_size(ic, Vec2::splat(13.0)), Icon::Play, Color32::WHITE);
+                }
+                ui.painter().text(Pos2::new(br.left() + 34.0, br.center().y), Align2::LEFT_CENTER, &label, semibold(13.5), Color32::WHITE);
+                if bresp.on_hover_text("F9").clicked() {
+                    self.save();
+                    self.sh.toggle_selected();
+                }
             }
             vsep(ui, p, 28.0);
-            if toggle(ui, p, Icon::Pause, lbl(t("tog.pause")), paused, &tip(t("tog.pause"), "F10")).clicked() { self.sh.toggle_pause(); }
-            if toggle(ui, p, if s.voice_enabled { Icon::Speaker } else { Icon::Mute }, lbl(t("tog.voice")), s.voice_enabled, &tip(t("tog.voice"), "F11")).clicked() {
+            // ---------- тихі перемикачі: значки з підказками
+            let quiet = |ui: &mut egui::Ui, icon: Icon, on: bool, name: &str, extra: &str| -> egui::Response {
+                icon_button(ui, p, icon, 34.0, on, &format!("{name} · {extra}"))
+            };
+            if quiet(ui, Icon::Pause, paused, t("tog.pause"), "F10").clicked() { self.sh.toggle_pause(); }
+            if quiet(ui, if s.voice_enabled { Icon::Speaker } else { Icon::Mute }, s.voice_enabled, t("tog.voice"), "F11").clicked() {
                 self.sh.toggle_voice();
             }
-            if toggle(ui, p, Icon::Subtitles, lbl(t("tog.subtitles")), s.overlay_enabled, &tip(t("tog.subtitles"), "Ctrl+L")).clicked() {
+            if quiet(ui, Icon::Subtitles, s.overlay_enabled, t("tog.subtitles"), "Ctrl+L").clicked() {
                 let mut g = self.sh.settings.lock().unwrap();
                 g.overlay_enabled = !g.overlay_enabled;
             }
-            // плаваюча панель тепер у пігулці: перемикач показує й ховає пігулку
-            if toggle(ui, p, Icon::Pill, lbl(t("tog.widget")), s.pill_enabled, &tip(t("tog.widget"), t("tog.widget_tip"))).clicked() {
+            if quiet(ui, Icon::Pill, s.pill_enabled, t("tog.widget"), t("tog.widget_tip")).clicked() {
                 let mut g = self.sh.settings.lock().unwrap();
                 g.pill_enabled = !g.pill_enabled;
             }
-            // мікшер: усі гучності в одному місці, діють одразу
             let mix_id = ui.make_persistent_id("mixer");
             let open = ui.memory(|m| m.is_popup_open(mix_id));
-            let r = toggle(ui, p, Icon::Tone, lbl(t("tog.mixer")), open, &tip(t("tog.mixer"), t("mix.tip")));
+            let r = quiet(ui, Icon::Tone, open, t("tog.mixer"), t("mix.tip"));
             if r.clicked() {
                 ui.memory_mut(|m| m.toggle_popup(mix_id));
             }
@@ -509,34 +573,18 @@ impl App {
                 ui.set_min_width(380.0);
                 self.mixer(ui, p);
             });
-            // запис наради без перекладу
-            let meet = self.sh.meeting_info();
-            let mlabel = match meet {
-                Some((secs, _)) => format!("● {}", fmt_hms(secs)),
-                None => lbl(t("tog.meeting")).to_string(),
-            };
-            if toggle(ui, p, Icon::Document, &mlabel, meet.is_some(), &tip(t("tog.meeting"), &format!("{} · Ctrl+Shift+R", t("meet.tip")))).clicked() {
-                self.save();
-                self.sh.toggle_meeting();
-            }
-            if meet.is_some() {
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-            }
-            // лише субтитри: розпізнавання без перекладу, показ і трансляція
-            let cap = self.sh.captions_on();
-            if toggle(ui, p, Icon::Subtitles, lbl(t("tog.captions")), cap, &tip(t("tog.captions"), &format!("{} · Ctrl+Shift+C", t("cap.tip")))).clicked() {
-                self.save();
-                self.sh.toggle_captions();
-            }
+            let _ = (lbl, tip, running);
             ui.add_space(12.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 // справа наліво; що не вміщується, не малюється (спершу зникають індикатори рівня)
                 let fits = |ui: &egui::Ui, w: f32| ui.available_width() >= w + 10.0;
                 let cost = self.sh.dialogue_cost();
+                if !fits(ui, 96.0) { return; }
                 readout(ui, p, t("m.dialogue_cost"), &format!("USD {cost:.3}"), p.text, 96.0)
                     .on_hover_text(t("m.dialogue_cost_hint"));
                 // субтитри без перекладу: свій час і вартість; інакше додаткові витрати поза сесією перекладу
+                if !fits(ui, 96.0) { return; }
                 if self.sh.captions_on() {
                     let (d, c) = self.sh.captions_meter();
                     readout(ui, p, t("m.cap_cost"), &format!("USD {c:.3}"), p.text, 96.0).on_hover_text(t("m.cap_cost_hint"));
@@ -781,6 +829,10 @@ impl App {
                         Page::Duplex => self.page_duplex(ui, p),
                         Page::Speak => self.page_speak(ui, p),
                         Page::Log => self.page_log(ui, p),
+                    }
+                    if detail_footer(ui, p) {
+                        let mut g = self.sh.settings.lock().unwrap();
+                        g.ui_simple = !g.ui_simple;
                     }
                 });
             });
@@ -1776,6 +1828,8 @@ impl eframe::App for App {
         ctx.data_mut(|d| d.insert_temp(egui::Id::new("pill-on"), pill_on));
         overlay::guard_stray_windows(ctx, overlay_on, panel_on, speak_on);
         let p = Pal::new(dark);
+        SIMPLE_UI.store(self.sh.settings.lock().unwrap().ui_simple, std::sync::atomic::Ordering::Relaxed);
+        HIDDEN_SECTIONS.store(0, std::sync::atomic::Ordering::Relaxed);
         self.apply_theme(ctx, &p);
         self.hotkeys(ctx);
         self.poll_meeting();

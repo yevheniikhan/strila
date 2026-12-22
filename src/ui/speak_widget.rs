@@ -315,3 +315,170 @@ pub fn compose_body(ui: &mut egui::Ui, ctx: &egui::Context, p: &Pal, sh: &Arc<Sh
     }
     ui.data_mut(|d| d.insert_temp(id, text));
 }
+
+/// Перемикач-«чіп» з іконкою й підписом (у картці «Написати й озвучити» в пігулці).
+fn chip(ui: &mut egui::Ui, p: &Pal, icon: Icon, label: &str, on: bool) -> egui::Response {
+    let g = ui.painter().layout_no_wrap(label.to_string(), ui_font(12.0), p.text);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 34.0, 28.0), Sense::click());
+    let painter = ui.painter();
+    let bg = if on { p.accent_dim } else if resp.hovered() { p.hover } else { p.raised };
+    painter.rect_filled(rect, 14.0, bg);
+    if on { painter.rect_stroke(rect, 14.0, Stroke::new(1.0_f32, p.accent.gamma_multiply(0.6)), egui::StrokeKind::Inside); }
+    let fg = if on { egui::Color32::WHITE } else { p.text2 };
+    paint_icon(painter, Rect::from_center_size(Pos2::new(rect.left() + 15.0, rect.center().y), Vec2::splat(13.0)), icon, fg);
+    painter.galley_with_override_text_color(Pos2::new(rect.left() + 26.0, rect.center().y - g.size().y / 2.0), g, fg);
+    resp
+}
+
+/// Компактна картка «Написати й озвучити» для пігулки: поле з кнопкою надсилання, куди звучить,
+/// хід відтворення з хвилею, швидкі фрази й нещодавні.
+pub fn compose_compact(ui: &mut egui::Ui, ctx: &egui::Context, p: &Pal, sh: &Arc<Shared>, s: &mut Settings) {
+    let w = 440.0;
+    ui.set_width(w);
+    ui.spacing_mut().item_spacing = Vec2::new(6.0, 8.0);
+    // ---------- заголовок
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(t("nav.speak")).font(semibold(13.5)).color(p.text));
+        ui.label(egui::RichText::new("Ctrl Shift Y").font(mono(10.5)).color(p.text3));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if icon_button(ui, p, Icon::Close, 26.0, false, &format!("{} · Esc", t("spk.float_close"))).clicked() {
+                s.spk_floating = false;
+            }
+        });
+    });
+    // ---------- поле, як у сучасних чатах: текст угорі, дії рядком унизу
+    let id = egui::Id::new("spk-float-text");
+    let mut text: String = ui.data_mut(|d| d.get_temp(id).unwrap_or_default());
+    let focused = ui.memory(|m| m.has_focus(id));
+    let enter = focused && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+    let listen_key = focused && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
+    let mut go: Option<(String, bool)> = None;
+    if enter { go = Some((text.trim().to_string(), false)); }
+    if listen_key { go = Some((text.trim().to_string(), true)); }
+    let box_fr = egui::Frame::new().fill(p.surface).corner_radius(16)
+        .stroke(Stroke::new(1.0_f32, if focused { p.accent.gamma_multiply(0.8) } else { p.border }))
+        .inner_margin(egui::Margin { left: 12, right: 8, top: 10, bottom: 8 });
+    let mut edit_resp = None;
+    box_fr.show(ui, |ui| {
+        ui.set_width(w - 20.0);
+        let r = ui.add_sized([w - 20.0, 44.0], egui::TextEdit::multiline(&mut text).id(id).frame(false)
+            .hint_text(t("spk.compact_ph")).desired_rows(2).font(egui::FontId::proportional(15.0)));
+        let focus_key = egui::Id::new("spk-focus-once");
+        if ctx.data_mut(|d| d.remove_temp::<bool>(focus_key)).unwrap_or(false) { r.request_focus(); }
+        edit_resp = Some(r);
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            if chip(ui, p, if s.spk_vmic { Icon::Mic } else { Icon::MicOff }, t("spk.chip_call"), s.spk_vmic)
+                .on_hover_text(t("spk.vmic")).clicked() {
+                s.spk_vmic = !s.spk_vmic;
+            }
+            if chip(ui, p, Icon::Headphones, t("spk.chip_me"), s.spk_headphones).on_hover_text(t("spk.hear_tip")).clicked() {
+                s.spk_headphones = !s.spk_headphones;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                // озвучити (головна дія)
+                let empty = text.trim().is_empty();
+                let (sr, sresp) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
+                let col = if empty { p.raised } else if sresp.hovered() { p.accent.gamma_multiply(0.85) } else { p.accent };
+                ui.painter().circle_filled(sr.center(), 17.0, col);
+                paint_icon(ui.painter(), Rect::from_center_size(sr.center(), Vec2::splat(15.0)), Icon::Speaker,
+                           if empty { p.text3 } else { egui::Color32::WHITE });
+                if sresp.on_hover_text(format!("{} · Enter", t("spk.say"))).clicked() { go = Some((text.trim().to_string(), false)); }
+                // прослухати самому
+                let (lr, lresp) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
+                if lresp.hovered() { ui.painter().circle_filled(lr.center(), 17.0, p.hover); }
+                paint_icon(ui.painter(), Rect::from_center_size(lr.center(), Vec2::splat(15.0)), Icon::Headphones, p.text2);
+                if lresp.on_hover_text(format!("{} · Ctrl+Enter", t("spk.listen"))).clicked() { go = Some((text.trim().to_string(), true)); }
+            });
+        });
+    });
+    // ---------- хід: хвиля відтворення або підказка
+    let playing = sh.speaker.now_playing();
+    let waiting = sh.speaker.waiting();
+    let (sr, _) = ui.allocate_exact_size(Vec2::new(w, 34.0), Sense::hover());
+    let painter = ui.painter();
+    match &playing {
+        Some((b, k)) => {
+            let wave = Rect::from_min_max(sr.min + Vec2::new(0.0, 4.0), Pos2::new(sr.max.x - 120.0, sr.max.y - 4.0));
+            let bars = ((wave.width() / 4.0) as usize).max(8);
+            for i in 0..bars {
+                let a = if b.env.is_empty() { 0.3 } else { b.env[(i * b.env.len() / bars).min(b.env.len() - 1)] };
+                let x = wave.min.x + (i as f32 + 0.5) * wave.width() / bars as f32;
+                let h = (a * wave.height()).max(2.0);
+                let played = (i as f32 + 0.5) / bars as f32 <= *k;
+                let col = if played { if b.listen_only { p.warn } else { p.accent } } else { p.text3.gamma_multiply(0.5) };
+                painter.line_segment([Pos2::new(x, wave.center().y - h / 2.0), Pos2::new(x, wave.center().y + h / 2.0)], Stroke::new(2.2_f32, col));
+            }
+            let fmt = |x: f32| format!("{}:{:02}", (x as u32) / 60, (x as u32) % 60);
+            let where_ = if b.listen_only { t("spk.to_me") } else { t("spk.to_call") };
+            painter.text(Pos2::new(sr.max.x - 112.0, sr.center().y - 8.0), Align2::LEFT_CENTER, where_, semibold(11.0),
+                         if b.listen_only { p.warn } else { p.accent });
+            painter.text(Pos2::new(sr.max.x - 112.0, sr.center().y + 8.0), Align2::LEFT_CENTER,
+                         format!("{} / {}", fmt(k * b.dur_s), fmt(b.dur_s)), mono(11.0), p.text2);
+            ctx.request_repaint_after(Duration::from_millis(40));
+        }
+        None if waiting > 0 || sh.speaker.busy() => {
+            let tt = ui.input(|i| i.time);
+            for i in 0..3 {
+                let a = ((tt * 4.0 - i as f64 * 0.6).sin() * 0.5 + 0.5) as f32;
+                painter.circle_filled(Pos2::new(sr.left() + 8.0 + i as f32 * 12.0, sr.center().y), 3.5, p.accent.gamma_multiply(0.3 + 0.7 * a));
+            }
+            painter.text(Pos2::new(sr.left() + 44.0, sr.center().y), Align2::LEFT_CENTER, t("spk.preparing"), ui_font(12.5), p.text2);
+            ctx.request_repaint_after(Duration::from_millis(60));
+        }
+        None => {
+            painter.text(Pos2::new(sr.left(), sr.center().y), Align2::LEFT_CENTER, t("spk.compact_keys"), ui_font(11.5), p.text3);
+        }
+    }
+    if playing.is_some() || waiting > 0 {
+        // зупинка поверх рядка стану, праворуч
+        let r = Rect::from_center_size(Pos2::new(sr.right() - 14.0, sr.center().y), Vec2::splat(28.0));
+        let resp = ui.interact(r, egui::Id::new("spk-compact-stop"), Sense::click());
+        ui.painter().circle_filled(r.center(), 14.0, if resp.hovered() { p.err.gamma_multiply(0.85) } else { p.err });
+        paint_icon(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(11.0)), Icon::Stop, egui::Color32::WHITE);
+        if resp.on_hover_text(t("spk.stop")).clicked() { sh.speaker.stop(); }
+    }
+    // ---------- швидкі фрази
+    if !s.spk_quick.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+            for q in s.spk_quick.clone().iter().take(8) {
+                let short: String = if q.chars().count() > 30 { format!("{}…", q.chars().take(29).collect::<String>()) } else { q.clone() };
+                let r = chip(ui, p, Icon::Plus, &short, false).on_hover_text(format!("{q}\n{}", t("spk.quick_tip")));
+                if r.clicked() { go = Some((q.clone(), false)); }
+                if r.secondary_clicked() { go = Some((q.clone(), true)); }
+            }
+        });
+    }
+    // ---------- нещодавні
+    let recent: Vec<(u64, String)> = {
+        let b = sh.speaker.blocks.lock().unwrap();
+        let mut seen = std::collections::HashSet::new();
+        b.iter().rev().filter(|x| x.pcm.is_some() && x.state == State::Done && !x.listen_only)
+            .filter(|x| seen.insert(x.text.clone())).take(3).map(|x| (x.id, x.text.clone())).collect()
+    };
+    if !recent.is_empty() {
+        hrule(ui, p);
+        ui.label(egui::RichText::new(t("spk.recent").to_uppercase()).font(semibold(10.5)).color(p.text3));
+        for (rid, txt) in recent {
+            let (rr, resp) = ui.allocate_exact_size(Vec2::new(w, 30.0), Sense::click());
+            if resp.hovered() { ui.painter().rect_filled(rr, 8.0, p.hover); }
+            paint_icon(ui.painter(), Rect::from_center_size(Pos2::new(rr.left() + 14.0, rr.center().y), Vec2::splat(13.0)), Icon::Refresh,
+                       if resp.hovered() { p.accent } else { p.text3 });
+            let mut job = egui::text::LayoutJob::simple_singleline(txt.clone(), ui_font(12.5), p.text2);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(w - 40.0);
+            let g = ui.painter().layout_job(job);
+            ui.painter().galley(Pos2::new(rr.left() + 30.0, rr.center().y - g.size().y / 2.0), g, p.text2);
+            if resp.on_hover_text(t("spk.replay_tip")).clicked() {
+                if let Ok(o) = speak_opts(sh, s, false) { sh.speaker.replay(rid, o); }
+            }
+        }
+    }
+    if let Some((txt, listen)) = go.filter(|(x, _)| !x.is_empty()) {
+        if say(sh, s, &txt, listen) && txt == text.trim() { text.clear(); }
+        if let Some(r) = edit_resp { r.request_focus(); }
+    }
+    ui.data_mut(|d| d.insert_temp(id, text));
+}

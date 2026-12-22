@@ -19,12 +19,24 @@ All notable changes to STRILA are documented here. The format follows
   projector only needs the link; settings stay in that browser.
 
 ### Changed
+- **Modes in words**: the toolbar starts with Translate, Both ways, Captions and Meeting; the one Start button (F9,
+  also in the sidebar and the pill) starts the chosen mode and turns into Stop with the running time. The direction is
+  one button that swaps the languages; pause, voice, subtitles, the pill and the mixer are quiet icons with names in
+  their tooltips.
+- **Light settings with depth on demand**: rarely needed sections (pass-through, economy, subtitle effects and window,
+  second broker, prices, glossary tools, Whisper, maintenance, models) are tucked away in the simple view; a card at
+  the bottom of each page shows how many and opens everything. Every settings section is also found by Ctrl+K and
+  opens already expanded.
+- **Compact pill sizes**: full, compact (state, wave and time) or minimal (state and time) while running, chosen from
+  the pill menu; hovering always shows the full pill. Errors and warnings colour the pill's edge and replace its
+  status line; Esc closes the type-to-speak card and stops speech.
 - **The pill shows and controls everything**: what is running (translation, conversation, captions or meeting
   recording) with its languages, how long it has run and what it costs so far, a pulsing state light and a sound wave
   that follows the level, and buttons to pause, stop, type to speak and open the menu. Hovering a button names it
   inside the pill. At rest the pill opens into a Start button when the mouse is over it.
-- **Type to speak lives in the pill**: the keyboard button (or Ctrl+Shift+Y) opens the card right above the pill
-  instead of a separate window; the old floating panel is replaced by the pill (the toolbar switch now shows or hides
+- **Type to speak lives in the pill**: the keyboard button (or Ctrl+Shift+Y) opens a composer right above the pill
+  instead of a separate window: the text on top, where it plays (into the call, to you) and the speak and listen
+  buttons below, a playback wave with time, quick phrases and recent lines to replay; the old floating panel is replaced by the pill (the toolbar switch now shows or hides
   the pill).
 - **Subtitles no longer hide or go blank**: the subtitle window moves above the pill instead of covering it; when the
   reviewer or the block queue falls behind, the latest line is shown as is, and an empty subtitle window no longer
