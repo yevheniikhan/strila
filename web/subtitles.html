@@ -124,7 +124,8 @@
     <div class="group">Брокер</div>
     <div class="field">
       <label for="url">Адреса WebSocket</label>
-      <input type="url" id="url" placeholder="wss://broker.example.org:8084/mqtt" autocomplete="off" spellcheck="false">
+      <input type="text" id="url" placeholder="wss://broker.example.org:8084/mqtt" autocomplete="off" spellcheck="false">
+      <p class="hint" id="urlHint">Можна вписати лише адресу брокера (як у STRILA): сторінка сама підключиться через <code>wss://…:8084/mqtt</code>.</p>
     </div>
     <div class="row2">
       <div class="field"><label for="user">Користувач</label><input type="text" id="user" autocomplete="username"></div>
@@ -320,21 +321,44 @@
     client.subscribe(subscribed, { qos: 0 });
     finals.length = 0; partial.translation = partial.original = ''; render();
   }
+  // адреса з налаштувань STRILA (host, mqtts://host:8883, mqtt://host:1883) → WebSocket-адреса для браузера
+  function wsUrl(raw) {
+    let u = raw.trim();
+    if (!u) return '';
+    if (/^wss?:\/\//i.test(u)) return /\/[^\/]/.test(u.replace(/^wss?:\/\/[^\/]+/i, '')) ? u : u.replace(/\/?$/, '/mqtt');
+    let tls = true;
+    const m = u.match(/^(mqtts?|ssl|tls|tcp):\/\//i);
+    if (m) { tls = !/^(mqtt|tcp)$/i.test(m[1]); u = u.slice(m[0].length); }
+    let [host, port] = u.replace(/\/.*$/, '').split(':');
+    if (port === '1883') tls = false;
+    port = tls ? (port && !['8883', '1883'].includes(port) ? port : '8084') : (port && port !== '1883' ? port : '8083');
+    return `${tls ? 'wss' : 'ws'}://${host}:${port}/mqtt`;
+  }
+  $('url').addEventListener('input', () => {
+    const w = wsUrl($('url').value);
+    $('urlHint').innerHTML = w && w !== $('url').value.trim() ? `Підключуся до <code>${esc(w)}</code>` :
+      'Можна вписати лише адресу брокера (як у STRILA): сторінка сама підключиться через <code>wss://…:8084/mqtt</code>.';
+  });
   function connect() {
     readForm(); save();
     $('err').textContent = '';
-    if (!/^wss?:\/\//i.test(cfg.url)) { $('err').textContent = 'Адреса має починатися з ws:// або wss://'; return; }
-    if (location.protocol === 'https:' && /^ws:\/\//i.test(cfg.url)) {
+    const url = wsUrl(cfg.url);
+    if (!url) { $('err').textContent = 'Вкажіть адресу брокера'; toggleSheet(true); return; }
+    if (location.protocol === 'https:' && /^ws:\/\//i.test(url)) {
       $('err').textContent = 'Сторінка відкрита через https, тож браузер дозволить лише wss://';
     }
     disconnect();
     setConn('warn', 'підключаюся…');
-    client = mqtt.connect(cfg.url, {
+    client = mqtt.connect(url, {
       username: cfg.user || undefined, password: cfg.pass || undefined,
       clientId: 'strila-view-' + Math.random().toString(16).slice(2, 10),
       reconnectPeriod: 3000, connectTimeout: 10000, clean: true,
     });
-    client.on('connect', () => { setConn('ok', 'підключено'); subscribed = []; resubscribe(); });
+    let everConnected = false;
+    client.on('connect', () => { everConnected = true; $('err').textContent = ''; setConn('ok', 'підключено'); subscribed = []; resubscribe(); });
+    client.on('close', () => {
+      if (!everConnected) $('err').textContent = `Брокер не відповідає за адресою ${url}. Перевірте, що WebSocket-порт відкритий (в EMQX Cloud це wss 8084), а також користувача й пароль.`;
+    });
     client.on('reconnect', () => setConn('warn', 'перепідключаюся…'));
     client.on('offline', () => setConn('err', 'немає зв\'язку'));
     client.on('error', (e) => { setConn('err', 'помилка'); $('err').textContent = e && e.message ? e.message : String(e); });
