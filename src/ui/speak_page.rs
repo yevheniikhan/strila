@@ -16,7 +16,7 @@ impl App {
         hint(ui, p, t("spk.intro"));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.checkbox(&mut s.spk_floating, t("spk.float_toggle")).on_hover_text("Ctrl+Shift+Y");
+            switch(ui, &mut s.spk_floating, t("spk.float_toggle")).on_hover_text("Ctrl+Shift+Y");
         });
         ui.add_space(4.0);
         // що звучить зараз
@@ -26,7 +26,7 @@ impl App {
         // ---------- текст
         let id = egui::Id::new("spk-text");
         let mut text: String = ui.data_mut(|d| d.get_temp(id).unwrap_or_default());
-        let r = ui.add(egui::TextEdit::multiline(&mut text).hint_text(t("spk.placeholder")).desired_rows(5)
+        let r = ui.add(egui::TextEdit::multiline(&mut text).margin(egui::Margin::symmetric(8, 6)).hint_text(t("spk.placeholder")).desired_rows(5)
             .desired_width(f32::INFINITY).font(egui::FontId::proportional(16.0)));
         let send_keys = r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && i.modifiers.command);
         ui.add_space(4.0);
@@ -78,10 +78,10 @@ impl App {
         if section_header(ui, p, "spk-opts", t("spk.opts"), true) {
             ui.add_space(6.0);
             row(ui, p, t("spk.where"), |ui| {
-                ui.checkbox(&mut s.spk_vmic, t("spk.vmic"));
-                ui.checkbox(&mut s.spk_headphones, t("spk.headphones"));
+                switch(ui, &mut s.spk_vmic, t("spk.vmic"));
+                switch(ui, &mut s.spk_headphones, t("spk.headphones"));
             });
-            row(ui, p, "", |ui| ui.checkbox(&mut s.spk_translate, t("spk.translate")));
+            row(ui, p, "", |ui| switch(ui, &mut s.spk_translate, t("spk.translate")));
             if s.spk_translate {
                 row(ui, p, t("spk.lang"), |ui| {
                     if s.spk_lang.is_empty() { s.spk_lang = s.source_lang.clone(); }
@@ -93,8 +93,8 @@ impl App {
                     for v in crate::catalog::voices() { ui.selectable_value(&mut s.spk_voice, v.clone(), v); }
                 });
             });
-            row(ui, p, t("spk.style"), |ui| ui.add(egui::TextEdit::singleline(&mut s.spk_style).hint_text(t("spk.style_hint")).desired_width(ui.available_width())));
-            row(ui, p, t("spk.volume"), |ui| ui.add(egui::Slider::new(&mut s.spk_volume, 0.1..=1.5).show_value(false)));
+            row(ui, p, t("spk.style"), |ui| ui.add(egui::TextEdit::singleline(&mut s.spk_style).margin(egui::Margin::symmetric(8, 5)).hint_text(t("spk.style_hint")).desired_width(ui.available_width())));
+            row(ui, p, t("spk.volume"), |ui| slim(ui, egui::Slider::new(&mut s.spk_volume, 0.1..=1.5).show_value(false)));
             hint(ui, p, t("spk.hint"));
             ui.add_space(8.0);
         }

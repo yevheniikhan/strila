@@ -288,7 +288,7 @@ fn overlay_frame(ctx: &egui::Context, shared: &Arc<Shared>, fonts: &[String]) {
             if ui.button(t("sub.narrower")).clicked() { g.overlay_width = (g.overlay_width - 100.0).max(300.0); }
             if ui.button(t("sub.toggle_source")).clicked() { g.overlay_show_source = !g.overlay_show_source; }
             let mut mic = g.parallel_reverse;
-            if ui.checkbox(&mut mic, format!("{} · F7", t("tog.mic"))).clicked() {
+            if switch(ui, &mut mic, format!("{} · F7", t("tog.mic"))).clicked() {
                 drop(g);
                 shared.toggle_mic_reply();
                 ui.close_menu();
@@ -435,13 +435,13 @@ fn panel_frame(ctx: &egui::Context, shared: &Arc<Shared>) {
                 }
                 h.context_menu(|ui| {
                     let mut g = shared.settings.lock().unwrap();
-                    ui.checkbox(&mut g.floating_show_rotation, t("panel.rot_menu"));
-                    ui.checkbox(&mut g.floating_show_cost, t("panel.cost_menu"));
-                    ui.checkbox(&mut g.floating_show_elapsed, t("panel.time_menu"));
+                    switch(ui, &mut g.floating_show_rotation, t("panel.rot_menu"));
+                    switch(ui, &mut g.floating_show_cost, t("panel.cost_menu"));
+                    switch(ui, &mut g.floating_show_elapsed, t("panel.time_menu"));
                     ui.separator();
                     let mut mic = g.parallel_reverse;
                     drop(g);
-                    if ui.checkbox(&mut mic, format!("{} · F7", t("tog.mic"))).clicked() {
+                    if switch(ui, &mut mic, format!("{} · F7", t("tog.mic"))).clicked() {
                         shared.toggle_mic_reply();
                         ui.close_menu();
                     }

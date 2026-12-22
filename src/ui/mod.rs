@@ -52,7 +52,7 @@ pub(crate) fn lang_combo_opt(ui: &mut egui::Ui, id: &str, value: &mut String, ex
     let fid = egui::Id::new((id, "filter"));
     egui::ComboBox::from_id_salt(id).width(190.0).height(460.0).selected_text(shown).show_ui(ui, |ui| {
         let mut f: String = ui.data_mut(|d| d.get_temp(fid).unwrap_or_default());
-        ui.add(egui::TextEdit::singleline(&mut f).hint_text("…").desired_width(170.0));
+        ui.add(egui::TextEdit::singleline(&mut f).margin(egui::Margin::symmetric(8, 5)).hint_text("…").desired_width(170.0));
         ui.data_mut(|d| d.insert_temp(fid, f.clone()));
         let f = f.to_lowercase();
         if let Some((v, l)) = extra {
@@ -331,49 +331,58 @@ impl App {
         self.applied_theme = Some(p.dark);
         let mut v = if p.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
         v.panel_fill = p.panel;
-        v.window_fill = p.panel;
-        v.extreme_bg_color = p.surface;
+        v.window_fill = if p.dark { Color32::from_rgb(0x16, 0x17, 0x1A) } else { p.panel };
+        // поля введення трохи темніші за картку, як у Linear
+        v.extreme_bg_color = if p.dark { Color32::from_rgb(0x0E, 0x0F, 0x11) } else { Color32::from_rgb(0xFB, 0xFB, 0xFC) };
         v.faint_bg_color = p.raised;
         v.code_bg_color = p.raised;
         v.window_stroke = Stroke::new(1.0_f32, p.border);
-        v.window_corner_radius = egui::CornerRadius::same(12);
-        v.menu_corner_radius = egui::CornerRadius::same(10);
-        v.window_shadow = egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if p.dark { 110 } else { 40 }) };
-        v.popup_shadow = egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(if p.dark { 100 } else { 36 }) };
+        v.window_corner_radius = egui::CornerRadius::same(10);
+        v.menu_corner_radius = egui::CornerRadius::same(8);
+        v.window_shadow = egui::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(if p.dark { 140 } else { 34 }) };
+        v.popup_shadow = egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if p.dark { 120 } else { 30 }) };
         let set = |w: &mut egui::style::WidgetVisuals, bg: Color32, stroke: Stroke, fg: Stroke| {
             w.bg_fill = bg;
             w.weak_bg_fill = bg;
             w.bg_stroke = stroke;
             w.fg_stroke = fg;
-            w.corner_radius = egui::CornerRadius::same(8);
+            w.corner_radius = egui::CornerRadius::same(6);
             w.expansion = 0.0;
         };
+        let strong_border = if p.dark { Color32::from_rgb(0x33, 0x35, 0x3B) } else { Color32::from_rgb(0xCF, 0xD0, 0xD5) };
         set(&mut v.widgets.noninteractive, p.panel, Stroke::new(1.0_f32, p.divider), Stroke::new(1.0_f32, p.text2));
         set(&mut v.widgets.inactive, p.raised, Stroke::new(1.0_f32, p.border), Stroke::new(1.0_f32, p.text));
-        set(&mut v.widgets.hovered, p.hover, Stroke::new(1.0_f32, p.text3), Stroke::new(1.0_f32, p.text));
-        set(&mut v.widgets.active, p.pressed, Stroke::new(1.0_f32, p.accent), Stroke::new(1.0_f32, p.text));
-        set(&mut v.widgets.open, p.pressed, Stroke::new(1.0_f32, p.accent), Stroke::new(1.0_f32, p.text));
-        v.selection.bg_fill = if p.dark { p.accent_dim } else { p.accent_dim };
-        v.selection.stroke = Stroke::new(1.0_f32, if p.dark { Color32::WHITE } else { p.accent });
+        set(&mut v.widgets.hovered, p.hover, Stroke::new(1.0_f32, strong_border), Stroke::new(1.0_f32, p.text));
+        set(&mut v.widgets.active, p.pressed, Stroke::new(1.0_f32, strong_border), Stroke::new(1.0_f32, p.text));
+        set(&mut v.widgets.open, p.hover, Stroke::new(1.0_f32, strong_border), Stroke::new(1.0_f32, p.text));
+        v.selection.bg_fill = p.accent.gamma_multiply(if p.dark { 0.35 } else { 0.18 });
+        v.selection.stroke = Stroke::new(1.0_f32, p.accent);
         v.hyperlink_color = p.accent;
         v.handle_shape = egui::style::HandleShape::Circle;
         v.slider_trailing_fill = true;
-        v.text_cursor.stroke = Stroke::new(2.0_f32, p.accent);
+        v.text_cursor.stroke = Stroke::new(1.5_f32, p.text);
         v.striped = false;
+        v.collapsing_header_frame = false;
+        v.indent_has_left_vline = false;
         ctx.set_visuals(v);
         ctx.style_mut(|st| {
-            st.spacing.item_spacing = Vec2::new(8.0, 6.0);
-            st.spacing.button_padding = Vec2::new(12.0, 5.0);
-            st.spacing.interact_size = Vec2::new(40.0, 30.0);
-            st.spacing.slider_width = 190.0;
+            st.spacing.item_spacing = Vec2::new(8.0, 8.0);
+            st.spacing.button_padding = Vec2::new(10.0, 4.0);
+            st.spacing.interact_size = Vec2::new(36.0, 28.0);
+            st.spacing.slider_width = 180.0;
+            st.spacing.slider_rail_height = 4.0;
             st.spacing.combo_width = 260.0;
+            st.spacing.icon_width = 14.0;
+            st.spacing.icon_width_inner = 8.0;
             st.spacing.scroll = egui::style::ScrollStyle::thin();
-            st.spacing.menu_margin = Margin::same(6);
-            st.text_styles.insert(egui::TextStyle::Body, ui_font(13.5));
+            st.spacing.menu_margin = Margin::same(4);
+            st.spacing.window_margin = Margin::same(12);
+            st.text_styles.insert(egui::TextStyle::Body, ui_font(13.0));
             st.text_styles.insert(egui::TextStyle::Button, ui_font(13.0));
             st.text_styles.insert(egui::TextStyle::Small, ui_font(11.5));
-            st.text_styles.insert(egui::TextStyle::Monospace, mono(12.5));
-            st.text_styles.insert(egui::TextStyle::Heading, semibold(15.0));
+            st.text_styles.insert(egui::TextStyle::Monospace, mono(12.0));
+            st.text_styles.insert(egui::TextStyle::Heading, strong(15.0));
+            st.interaction.selectable_labels = false;
         });
     }
 
@@ -463,13 +472,15 @@ impl App {
             {
                 let font = semibold(12.5);
                 let widths: Vec<f32> = modes.iter().map(|m| if compact { 34.0 } else {
-                    ui.painter().layout_no_wrap(m.2.to_string(), font.clone(), p.text).size().x + 40.0 }).collect();
+                    ui.painter().layout_no_wrap(m.2.to_string(), font.clone(), p.text).size().x + 38.0 }).collect();
                 let total: f32 = widths.iter().sum::<f32>() + 6.0;
-                let (track, tr) = ui.allocate_exact_size(Vec2::new(total, 36.0), Sense::hover());
-                ui.painter().rect_filled(track, R + 2.0, p.raised);
-                let mut x = track.left() + 3.0;
+                let (track, tr) = ui.allocate_exact_size(Vec2::new(total - 2.0, 30.0), Sense::hover());
+                let well = if p.dark { Color32::from_rgb(0x0D, 0x0E, 0x10) } else { Color32::from_rgb(0xEF, 0xEF, 0xF1) };
+                ui.painter().rect_filled(track, R + 1.0, well);
+                ui.painter().rect_stroke(track, R + 1.0, Stroke::new(1.0_f32, p.divider), egui::StrokeKind::Inside);
+                let mut x = track.left() + 2.0;
                 for (i, (code, icon, label, tipx)) in modes.iter().enumerate() {
-                    let rect = Rect::from_min_size(Pos2::new(x, track.top() + 3.0), Vec2::new(widths[i], 30.0));
+                    let rect = Rect::from_min_size(Pos2::new(x, track.top() + 2.0), Vec2::new(widths[i], 26.0));
                     x += widths[i];
                     let sel = shown_mode == *code;
                     // посеред роботи можна перемикатися лише між перекладом і розмовою
@@ -477,16 +488,24 @@ impl App {
                     let resp = ui.interact(rect, tr.id.with(i), if enabled { Sense::click() } else { Sense::hover() });
                     let painter = ui.painter();
                     if sel {
-                        painter.rect_filled(rect, R, if !job.is_empty() { p.err } else { p.panel });
-                        if job.is_empty() { painter.rect_stroke(rect, R, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside); }
+                        painter.rect_filled(rect, R, if p.dark { Color32::from_rgb(0x22, 0x23, 0x28) } else { Color32::WHITE });
+                        painter.rect_stroke(rect, R, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
                     } else if resp.hovered() && enabled {
                         painter.rect_filled(rect, R, p.hover);
                     }
-                    let fg = if sel && !job.is_empty() { Color32::WHITE } else if sel { p.text } else if enabled { p.text2 } else { p.text3.gamma_multiply(0.7) };
-                    let ix = if compact { rect.center().x } else { rect.left() + 16.0 };
-                    paint_icon(painter, Rect::from_center_size(Pos2::new(ix, rect.center().y), Vec2::splat(14.0)), *icon, fg);
+                    let fg = if sel { p.text } else if enabled { p.text2 } else { p.text3.gamma_multiply(0.7) };
+                    let ix = if compact { rect.center().x } else { rect.left() + 15.0 };
+                    if sel && !job.is_empty() {
+                        // іде запис: замість значка пульсує червона крапка
+                        let k = ((ui.input(|i| i.time) * 2.4).sin() * 0.5 + 0.5) as f32;
+                        painter.circle_filled(Pos2::new(ix, rect.center().y), 4.0 + k, p.err.gamma_multiply(0.18));
+                        painter.circle_filled(Pos2::new(ix, rect.center().y), 3.5, p.err);
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
+                    } else {
+                        paint_icon(painter, Rect::from_center_size(Pos2::new(ix, rect.center().y), Vec2::splat(13.0)), *icon, if sel { p.text } else { fg });
+                    }
                     if !compact {
-                        painter.text(Pos2::new(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, *label, if sel { font.clone() } else { ui_font(12.5) }, fg);
+                        painter.text(Pos2::new(rect.left() + 27.0, rect.center().y), Align2::LEFT_CENTER, *label, font.clone(), fg);
                     }
                     let why = if enabled { tipx.to_string() } else { format!("{tipx}\n{}", t("mode.busy")) };
                     if resp.on_hover_text(if compact { format!("{label} · {why}") } else { why }).clicked() && !sel {
@@ -499,18 +518,18 @@ impl App {
                 if s.parallel_reverse {
                     let both = format!("{} ⇄ {}", s.source_lang.to_uppercase(), s.target_lang.to_uppercase());
                     let tip = format!("{} · F8", tf("dir.both_tip", &[&s.source_lang.to_uppercase(), &s.target_lang.to_uppercase()]));
-                    if button(ui, p, Some(Icon::Swap), &both, 0, 104.0, 36.0).on_hover_text(tip).clicked() {
+                    if button(ui, p, Some(Icon::Swap), &both, 0, 96.0, 30.0).on_hover_text(tip).clicked() {
                         self.sh.toggle_direction();
                     }
                 } else {
                     // поточний напрямок однією кнопкою: клік міняє мови місцями (F8)
                     let cur = format!("{} → {}", e.source_lang.to_uppercase(), e.target_lang.to_uppercase());
-                    let col = if s.is_reverse() { p.reverse } else { p.accent };
-                    let lw = ui.painter().layout_no_wrap(cur.clone(), semibold(13.0), Color32::WHITE).size().x;
-                    let (br, bresp) = ui.allocate_exact_size(Vec2::new(lw + 44.0, 36.0), Sense::click());
-                    ui.painter().rect_filled(br, R + 2.0, if bresp.hovered() { p.hover } else { p.raised });
-                    ui.painter().text(Pos2::new(br.left() + 12.0, br.center().y), Align2::LEFT_CENTER, &cur, semibold(13.0), col);
-                    paint_icon(ui.painter(), Rect::from_center_size(Pos2::new(br.right() - 16.0, br.center().y), Vec2::splat(13.0)), Icon::Swap, p.text2);
+                    let col = if s.is_reverse() { p.reverse } else { p.text };
+                    let lw = ui.painter().layout_no_wrap(cur.clone(), mono(12.5), Color32::WHITE).size().x;
+                    let (br, bresp) = ui.allocate_exact_size(Vec2::new(lw + 40.0, 30.0), Sense::click());
+                    ui.painter().rect(br, R, if bresp.hovered() { p.hover } else { p.raised }, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
+                    ui.painter().text(Pos2::new(br.left() + 10.0, br.center().y), Align2::LEFT_CENTER, &cur, mono(12.5), col);
+                    paint_icon(ui.painter(), Rect::from_center_size(Pos2::new(br.right() - 15.0, br.center().y), Vec2::splat(12.0)), Icon::Swap, p.text3);
                     if bresp.on_hover_text(format!("{} · F8", t("aud.reverse"))).clicked() { self.sh.toggle_direction(); }
                 }
             } else {
@@ -528,28 +547,33 @@ impl App {
                     "translate" => metrics.as_ref().map(|m| m.elapsed).unwrap_or(0.0),
                     _ => 0.0,
                 };
-                let label = if active { format!("{} · {}", t("btn.stop"), fmt_hms(secs)) } else { t("btn.start").to_string() };
-                let lw = ui.painter().layout_no_wrap(label.clone(), semibold(13.5), Color32::WHITE).size().x;
-                let (br, bresp) = ui.allocate_exact_size(Vec2::new((lw + 48.0).max(112.0), 36.0), Sense::click());
-                let base = if active { p.err } else { p.accent };
-                ui.painter().rect_filled(br, R + 2.0, if bresp.hovered() { base.gamma_multiply(0.88) } else { base });
-                let ic = Pos2::new(br.left() + 20.0, br.center().y);
+                // спокійно: «Почати» – єдина акцентна кнопка; під час роботи – сіра «Стоп» з червоним квадратом і часом
+                let label = t(if active { "btn.stop" } else { "btn.start" }).to_string();
+                let time = if active { fmt_hms(secs) } else { String::new() };
+                let lw = ui.painter().layout_no_wrap(label.clone(), semibold(12.5), Color32::WHITE).size().x;
+                let tw = if active { ui.painter().layout_no_wrap(time.clone(), mono(12.5), Color32::WHITE).size().x + 10.0 } else { 0.0 };
+                let (br, bresp) = ui.allocate_exact_size(Vec2::new(lw + tw + 40.0, 30.0), Sense::click());
+                let ic = Pos2::new(br.left() + 15.0, br.center().y);
                 if active {
-                    ui.painter().rect_filled(Rect::from_center_size(ic, Vec2::splat(10.0)), 2.0, Color32::WHITE);
+                    ui.painter().rect(br, R, if bresp.hovered() { p.hover } else { p.raised }, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
+                    ui.painter().rect_filled(Rect::from_center_size(ic, Vec2::splat(9.0)), 2.0, p.err);
+                    ui.painter().text(Pos2::new(br.left() + 28.0, br.center().y), Align2::LEFT_CENTER, &label, semibold(12.5), p.text);
+                    ui.painter().text(Pos2::new(br.right() - 10.0, br.center().y), Align2::RIGHT_CENTER, &time, mono(12.5), p.text2);
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
                 } else {
-                    paint_icon(ui.painter(), Rect::from_center_size(ic, Vec2::splat(13.0)), Icon::Play, Color32::WHITE);
+                    ui.painter().rect_filled(br, R, if bresp.hovered() { p.accent.gamma_multiply(1.12) } else { p.accent });
+                    paint_icon(ui.painter(), Rect::from_center_size(ic, Vec2::splat(12.0)), Icon::Play, Color32::WHITE);
+                    ui.painter().text(Pos2::new(br.left() + 28.0, br.center().y), Align2::LEFT_CENTER, &label, semibold(12.5), Color32::WHITE);
                 }
-                ui.painter().text(Pos2::new(br.left() + 34.0, br.center().y), Align2::LEFT_CENTER, &label, semibold(13.5), Color32::WHITE);
                 if bresp.on_hover_text("F9").clicked() {
                     self.save();
                     self.sh.toggle_selected();
                 }
             }
-            vsep(ui, p, 28.0);
+            vsep(ui, p, 18.0);
             // ---------- тихі перемикачі: значки з підказками
             let quiet = |ui: &mut egui::Ui, icon: Icon, on: bool, name: &str, extra: &str| -> egui::Response {
-                icon_button(ui, p, icon, 34.0, on, &format!("{name} · {extra}"))
+                icon_button(ui, p, icon, 30.0, on, &format!("{name} · {extra}"))
             };
             if quiet(ui, Icon::Pause, paused, t("tog.pause"), "F10").clicked() { self.sh.toggle_pause(); }
             if quiet(ui, if s.voice_enabled { Icon::Speaker } else { Icon::Mute }, s.voice_enabled, t("tog.voice"), "F11").clicked() {
@@ -620,7 +644,7 @@ impl App {
                 let tc = metrics.as_ref().filter(|_| live_running).map(|m| fmt_hms(m.elapsed)).unwrap_or_else(|| "0:00:00".into());
                 readout(ui, p, t("m.session"), &tc, if live_running { p.text } else { p.text3 }, 76.0);
                 if !fits(ui, 190.0) { return; }
-                vsep(ui, p, 28.0);
+                vsep(ui, p, 18.0);
                 let (a, b) = if live_running { levels } else { (-90.0, -90.0) };
                 meter_pair(ui, p, [t("m.input"), t("m.output")], [a, b], 170.0);
             });
@@ -735,11 +759,11 @@ impl App {
                         ui.label(caps(if i == 0 { t("meet.others") } else { t("meet.me") }, p));
                     } else {
                         ui.label(caps(if i == 0 { t("col.original") } else { t("col.translation") }, p));
-                        ui.label(RichText::new(lang.to_uppercase()).font(semibold(10.5)).color(p.dir(rev)));
+                        ui.label(RichText::new(lang.to_uppercase()).font(mono(11.0)).color(if rev { p.reverse } else { p.text3 }));
                     }
                     if running && !partial[i].is_empty() {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(RichText::new(t("tr.live")).font(semibold(9.5)).color(p.err).extra_letter_spacing(0.8));
+                            ui.label(RichText::new(t("tr.live").to_lowercase()).font(ui_font(11.5)).color(p.text2));
                             led(ui, p.err, 6.0);
                         });
                     }
@@ -758,7 +782,7 @@ impl App {
                         if l.event {
                             let (rr, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
                             let painter = ui.painter();
-                            let g = painter.layout_no_wrap(l.text.to_uppercase(), semibold(9.5), p.text3);
+                            let g = painter.layout_no_wrap(l.text.clone(), ui_font(11.0), p.text3);
                             let tw = g.size().x + 16.0;
                             let y = rr.center().y;
                             painter.line_segment([Pos2::new(rr.left() + 14.0, y), Pos2::new(rr.center().x - tw / 2.0, y)], Stroke::new(1.0_f32, p.divider));
@@ -772,7 +796,7 @@ impl App {
                             let (tr, _) = ui.allocate_exact_size(Vec2::new(62.0, 20.0), Sense::hover());
                             ui.painter().text(Pos2::new(tr.left(), tr.top() + 3.0), Align2::LEFT_TOP, &l.time, mono(11.0), p.text3);
                             let (lr, _) = ui.allocate_exact_size(Vec2::new(28.0, 20.0), Sense::hover());
-                            ui.painter().text(Pos2::new(lr.left(), lr.top() + 3.0), Align2::LEFT_TOP, l.lang.to_uppercase(), semibold(10.0), p.dir(l.reverse));
+                            ui.painter().text(Pos2::new(lr.left(), lr.top() + 3.0), Align2::LEFT_TOP, l.lang.to_uppercase(), mono(10.5), if l.reverse { p.reverse } else { p.text3.gamma_multiply(0.8) });
                             let w = ui.available_width() - 14.0;
                             ui.allocate_ui_with_layout(Vec2::new(w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
                                 ui.set_width(w);
@@ -804,11 +828,13 @@ impl App {
     // ================================================================ інспектор
     fn inspector(&mut self, ui: &mut egui::Ui, p: &Pal, page: Page) {
         let title = Page::all().iter().find(|(pg, _, _)| *pg == page).map(|(_, _, k)| t(k)).unwrap_or("");
-        let head = Rect::from_min_size(ui.max_rect().min, Vec2::new(ui.max_rect().width(), 38.0));
+        let head = Rect::from_min_size(ui.max_rect().min, Vec2::new(ui.max_rect().width(), 44.0));
         ui.painter().line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0_f32, p.divider));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(head.shrink2(Vec2::new(14.0, 0.0))), |ui| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(head.shrink2(Vec2::new(16.0, 0.0))), |ui| {
             ui.horizontal_centered(|ui| {
-                ui.label(RichText::new(title).font(semibold(13.5)).color(p.text));
+                ui.label(RichText::new(t("nav.group_settings")).font(semibold(13.0)).color(p.text3));
+                ui.label(RichText::new("›").font(ui_font(13.0)).color(p.text3));
+                ui.label(RichText::new(title).font(semibold(13.0)).color(p.text));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if icon_button(ui, p, Icon::Close, 26.0, false, t("insp.close")).clicked() { self.insp = None; }
                 });
@@ -817,8 +843,14 @@ impl App {
         let body = Rect::from_min_max(Pos2::new(head.left(), head.bottom() + 1.0), ui.max_rect().max);
         ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
             egui::ScrollArea::vertical().id_salt(("insp", page as u8)).auto_shrink([false, false]).show(ui, |ui| {
-                egui::Frame::new().inner_margin(Margin { left: 14, right: 14, top: 4, bottom: 18 }).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
+                let w = ui.available_width();
+                let col = (w - 60.0).clamp(280.0, 720.0);
+                let side = ((w - col) / 2.0).max(30.0);
+                ui.add_space(22.0);
+                ui.horizontal(|ui| { ui.add_space(side - ui.spacing().item_spacing.x); ui.vertical(|ui| {
+                    ui.set_width(col);
+                    ui.label(RichText::new(title).font(strong(20.0)).color(p.text));
+                    ui.add_space(2.0);
                     match page {
                         Page::Connection => self.page_connection(ui, p),
                         Page::Audio => self.page_audio(ui, p),
@@ -834,7 +866,9 @@ impl App {
                         let mut g = self.sh.settings.lock().unwrap();
                         g.ui_simple = !g.ui_simple;
                     }
-                });
+                    close_card(ui);
+                    ui.add_space(28.0);
+                }); });
             });
         });
         ui.allocate_rect(ui.max_rect(), Sense::hover());
@@ -889,7 +923,7 @@ impl App {
                 ui.add_space(6.0);
                 let show = self.show_key;
                 row(ui, p, t("conn.api_key"), |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.gemini_key).password(!show).desired_width(ui.available_width() - 40.0).font(mono(12.5)));
+                    ui.add(egui::TextEdit::singleline(&mut self.gemini_key).margin(egui::Margin::symmetric(8, 5)).password(!show).desired_width(ui.available_width() - 40.0).font(mono(12.5)));
                     if icon_button(ui, p, Icon::Contrast, 26.0, show, "show / hide").clicked() { self.show_key = !self.show_key; }
                 });
                 row(ui, p, "", |ui| {
@@ -902,13 +936,13 @@ impl App {
         } else if section_header(ui, p, "conn-vertex", "Google Cloud Agent Platform", true) {
             ui.add_space(6.0);
             if s.backend != BACKEND_VERTEX_EXPRESS {
-                row(ui, p, t("conn.project"), |ui| ui.add(egui::TextEdit::singleline(&mut s.vertex_project).hint_text(t("conn.project_hint")).desired_width(ui.available_width())));
-                row(ui, p, t("conn.location"), |ui| ui.add(egui::TextEdit::singleline(&mut s.vertex_location).desired_width(120.0)));
+                row(ui, p, t("conn.project"), |ui| ui.add(egui::TextEdit::singleline(&mut s.vertex_project).margin(egui::Margin::symmetric(8, 5)).hint_text(t("conn.project_hint")).desired_width(ui.available_width())));
+                row(ui, p, t("conn.location"), |ui| ui.add(egui::TextEdit::singleline(&mut s.vertex_location).margin(egui::Margin::symmetric(8, 5)).desired_width(120.0)));
                 hint(ui, p, t("conn.location_hint"));
             }
             if s.backend == BACKEND_VERTEX_SA {
                 row(ui, p, t("conn.sa_file"), |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut s.vertex_sa_file).desired_width(ui.available_width() - 90.0));
+                    ui.add(egui::TextEdit::singleline(&mut s.vertex_sa_file).margin(egui::Margin::symmetric(8, 5)).desired_width(ui.available_width() - 90.0));
                     if button(ui, p, None, t("btn.choose"), 0, 0.0, 26.0).clicked() {
                         if let Some(f) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() {
                             s.vertex_sa_file = f.display().to_string();
@@ -924,7 +958,7 @@ impl App {
             if s.backend == BACKEND_VERTEX_EXPRESS {
                 let show = self.show_key;
                 row(ui, p, t("conn.express_key"), |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.vertex_key).password(!show).desired_width(ui.available_width() - 40.0).font(mono(12.5)));
+                    ui.add(egui::TextEdit::singleline(&mut self.vertex_key).margin(egui::Margin::symmetric(8, 5)).password(!show).desired_width(ui.available_width() - 40.0).font(mono(12.5)));
                     if icon_button(ui, p, Icon::Contrast, 26.0, show, "show / hide").clicked() { self.show_key = !self.show_key; }
                 });
             }
@@ -979,16 +1013,16 @@ impl App {
                 ui.label(RichText::new(t("conn.lang_same")).font(ui_font(12.0)).color(p.warn));
             }
             hint(ui, p, &tf("conn.langs_hint", &[&crate::langs::label(&s.source_lang), &crate::langs::label(&s.target_lang)]));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.src_asr, tf("conn.src_asr", &[&crate::langs::native(&s.source_lang)])));
+            row(ui, p, "", |ui| switch(ui, &mut s.src_asr, tf("conn.src_asr", &[&crate::langs::native(&s.source_lang)])));
             hint(ui, p, t("conn.src_asr_hint"));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.echo_target, t("conn.echo")));
-            row(ui, p, t("instr.voice"), |ui| ui.add(egui::TextEdit::singleline(&mut s.voice_name).hint_text(t("instr.voice_hint")).desired_width(180.0)));
+            row(ui, p, "", |ui| switch(ui, &mut s.echo_target, t("conn.echo")));
+            row(ui, p, t("instr.voice"), |ui| ui.add(egui::TextEdit::singleline(&mut s.voice_name).margin(egui::Margin::symmetric(8, 5)).hint_text(t("instr.voice_hint")).desired_width(180.0)));
             hint(ui, p, t("instr.voice_note"));
             // додатково: власна модель і версія API
             egui::CollapsingHeader::new(RichText::new(t("conn.advanced")).font(ui_font(12.5)).color(p.text2)).id_salt("conn-adv").show(ui, |ui| {
                 let mut custom = s.model.clone();
                 row(ui, p, t("conn.m_custom"), |ui| {
-                    let r = ui.add(egui::TextEdit::singleline(&mut custom).font(mono(12.0)).desired_width(ui.available_width()));
+                    let r = ui.add(egui::TextEdit::singleline(&mut custom).margin(egui::Margin::symmetric(8, 5)).font(mono(12.0)).desired_width(ui.available_width()));
                     if r.lost_focus() && !custom.trim().is_empty() { s.model = custom.trim().to_string(); }
                 });
                 row(ui, p, t("conn.api_version"), |ui| {
@@ -1023,7 +1057,7 @@ impl App {
         if section_header(ui, p, "conn-mcp", t("mcp.title"), false) {
             ui.add_space(6.0);
             hint(ui, p, t("mcp.about"));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.mcp_live, t("mcp.live")));
+            row(ui, p, "", |ui| switch(ui, &mut s.mcp_live, t("mcp.live")));
             hint(ui, p, t("mcp.live_hint"));
             let cmd = crate::mcp::server_command();
             if !cmd.is_file() {
@@ -1052,7 +1086,7 @@ impl App {
 
     fn instructions_section(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings) {
         use std::hash::{Hash, Hasher};
-        row(ui, p, "", |ui| ui.checkbox(&mut s.instructions_enabled, t("instr.enabled")));
+        row(ui, p, "", |ui| switch(ui, &mut s.instructions_enabled, t("instr.enabled")));
         hint(ui, p, t("instr.about"));
         if s.model.contains("3.5") {
             ui.label(RichText::new(t("instr.legacy_model")).font(ui_font(11.5)).color(p.warn));
@@ -1070,15 +1104,15 @@ impl App {
                     }
                 });
                 let field = if rev { &mut s.instructions_text_rev } else { &mut s.instructions_text };
-                ui.add(egui::TextEdit::multiline(field).hint_text(t("instr.text_hint"))
+                ui.add(egui::TextEdit::multiline(field).margin(egui::Margin::symmetric(8, 6)).hint_text(t("instr.text_hint"))
                     .desired_rows(3).desired_width(ui.available_width()));
             }
             ui.add_space(6.0);
             ui.label(RichText::new(tf("instr.glossary", &[&a, &b])).font(ui_font(12.5)).color(p.text2));
-            ui.add(egui::TextEdit::multiline(&mut s.glossary_text).hint_text(t("instr.glossary_hint"))
+            ui.add(egui::TextEdit::multiline(&mut s.glossary_text).margin(egui::Margin::symmetric(8, 6)).hint_text(t("instr.glossary_hint"))
                 .font(mono(12.0)).desired_rows(4).desired_width(ui.available_width()));
             row(ui, p, t("instr.file"), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut s.glossary_file).desired_width(ui.available_width() - 180.0));
+                ui.add(egui::TextEdit::singleline(&mut s.glossary_file).margin(egui::Margin::symmetric(8, 5)).desired_width(ui.available_width() - 180.0));
                 if button(ui, p, None, t("btn.choose"), 0, 0.0, 26.0).clicked() {
                     if let Some(f) = rfd::FileDialog::new().add_filter(t("instr.file_filter"), &["txt", "csv", "tsv", "tab"]).pick_file() {
                         s.glossary_file = f.display().to_string();
@@ -1097,7 +1131,7 @@ impl App {
         // зібрана інструкція для обраного в перегляді напрямку
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.checkbox(&mut self.instr_preview, t("instr.preview"));
+            switch(ui, &mut self.instr_preview, t("instr.preview"));
             if self.instr_preview {
                 ui.radio_value(&mut self.instr_preview_rev, false, format!("{a} → {b}"));
                 ui.radio_value(&mut self.instr_preview_rev, true, format!("{b} → {a}"));
@@ -1122,7 +1156,7 @@ impl App {
             if info.truncated { ui.label(RichText::new(tf("instr.truncated", &[&crate::config::INSTRUCTION_MAX_CHARS])).font(ui_font(11.5)).color(p.warn)); }
             if self.instr_preview {
                 let mut shown = text.clone();
-                ui.add(egui::TextEdit::multiline(&mut shown).font(mono(11.5)).interactive(false)
+                ui.add(egui::TextEdit::multiline(&mut shown).margin(egui::Margin::symmetric(8, 6)).font(mono(11.5)).interactive(false)
                     .desired_rows(8).desired_width(ui.available_width()));
             }
         }
@@ -1184,7 +1218,7 @@ impl App {
                 }
                 "file" => {
                     row(ui, p, t("aud.file_path"), |ui| {
-                        ui.add(egui::TextEdit::singleline(&mut s.input_file).desired_width(ui.available_width() - 90.0));
+                        ui.add(egui::TextEdit::singleline(&mut s.input_file).margin(egui::Margin::symmetric(8, 5)).desired_width(ui.available_width() - 90.0));
                         if button(ui, p, None, t("btn.choose"), 0, 0.0, 26.0).clicked() {
                             if let Some(f) = rfd::FileDialog::new().add_filter("Audio", &["wav", "mp3", "flac", "ogg", "m4a", "aac"]).pick_file() {
                                 s.input_file = f.display().to_string();
@@ -1192,10 +1226,10 @@ impl App {
                         }
                     });
                     row(ui, p, "", |ui| {
-                        ui.checkbox(&mut s.file_loop, t("aud.file_loop"));
-                        ui.checkbox(&mut s.file_play_source, t("aud.file_hear"));
+                        switch(ui, &mut s.file_loop, t("aud.file_loop"));
+                        switch(ui, &mut s.file_play_source, t("aud.file_hear"));
                     });
-                    row(ui, p, t("aud.volume"), |ui| ui.add(egui::Slider::new(&mut s.file_source_volume, 0.0..=1.0).show_value(false)));
+                    row(ui, p, t("aud.volume"), |ui| slim(ui, egui::Slider::new(&mut s.file_source_volume, 0.0..=1.0).show_value(false)));
                 }
                 _ => {
                     row(ui, p, t("aud.input_dev"), |ui| Self::device_combo(ui, "in", &mut s.input_device, &inputs, &[(DEV_DEFAULT, "aud.default")]));
@@ -1205,10 +1239,10 @@ impl App {
                 let ch = [("mix", "L+R".to_string()), ("left", "L".to_string()), ("right", "R".to_string())];
                 segmented(ui, p, &mut s.input_channel, &ch, None);
             });
-            row(ui, p, t("aud.gain"), |ui| ui.add(egui::Slider::new(&mut s.input_gain_db, -20.0..=30.0).step_by(0.5).suffix(" dB")));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.agc_enabled, t("aud.agc")));
+            row(ui, p, t("aud.gain"), |ui| slim(ui, egui::Slider::new(&mut s.input_gain_db, -20.0..=30.0).step_by(0.5).suffix(" dB")));
+            row(ui, p, "", |ui| switch(ui, &mut s.agc_enabled, t("aud.agc")));
             if s.agc_enabled {
-                row(ui, p, t("aud.agc_max"), |ui| ui.add(egui::Slider::new(&mut s.agc_max_gain_db, 6.0..=30.0).step_by(1.0).suffix(" dB")));
+                row(ui, p, t("aud.agc_max"), |ui| slim(ui, egui::Slider::new(&mut s.agc_max_gain_db, 6.0..=30.0).step_by(1.0).suffix(" dB")));
             }
             hint(ui, p, t("aud.agc_hint"));
             row(ui, p, "", |ui| {
@@ -1220,7 +1254,7 @@ impl App {
         }
         if s.input_kind != "system" && section_header(ui, p, "aud-pass", t("pass.title"), s.pass_enabled) {
             ui.add_space(6.0);
-            row(ui, p, "", |ui| ui.checkbox(&mut s.pass_enabled, t("pass.enable")));
+            row(ui, p, "", |ui| switch(ui, &mut s.pass_enabled, t("pass.enable")));
             if s.pass_enabled {
                 row(ui, p, t("pass.voice"), |ui| pct_slider(ui, p, &mut s.pass_voice, 0.0, 1.0));
                 row(ui, p, t("pass.bg"), |ui| pct_slider(ui, p, &mut s.pass_bg, 0.0, 1.5));
@@ -1238,14 +1272,14 @@ impl App {
                 ui.scope(|ui| { ui.set_max_width(w); Self::device_combo(ui, "out", &mut s.output_device, &outputs, &[(DEV_DEFAULT, "aud.default"), (DEV_NONE, "aud.none")]); });
                 if icon_button(ui, p, Icon::Tone, 28.0, false, t("btn.test_tone")).clicked() { test_tone(&sh, s.output_device.clone()); }
             });
-            row(ui, p, t("aud.volume"), |ui| ui.add(egui::Slider::new(&mut s.output_volume, 0.0..=1.5).show_value(false)));
+            row(ui, p, t("aud.volume"), |ui| slim(ui, egui::Slider::new(&mut s.output_volume, 0.0..=1.5).show_value(false)));
             row(ui, p, t("aud.monitor"), |ui| {
                 let w = ui.available_width() - 34.0;
                 ui.scope(|ui| { ui.set_max_width(w); Self::device_combo(ui, "mon", &mut s.monitor_device, &outputs, &[(DEV_NONE, "aud.none"), (DEV_DEFAULT, "aud.default")]); });
                 if icon_button(ui, p, Icon::Tone, 28.0, false, t("btn.test_tone")).clicked() { test_tone(&sh, s.monitor_device.clone()); }
             });
-            row(ui, p, t("aud.volume"), |ui| ui.add(egui::Slider::new(&mut s.monitor_volume, 0.0..=1.5).show_value(false)));
-            row(ui, p, t("aud.backlog"), |ui| ui.add(egui::Slider::new(&mut s.max_voice_backlog_s, 0.0..=20.0).step_by(0.5).suffix(" s")));
+            row(ui, p, t("aud.volume"), |ui| slim(ui, egui::Slider::new(&mut s.monitor_volume, 0.0..=1.5).show_value(false)));
+            row(ui, p, t("aud.backlog"), |ui| slim(ui, egui::Slider::new(&mut s.max_voice_backlog_s, 0.0..=20.0).step_by(0.5).suffix(" s")));
             ui.add_space(8.0);
         }
         if section_header(ui, p, "aud-rev", t("aud.reverse"), false) {
@@ -1286,7 +1320,7 @@ impl App {
         }
         if section_header(ui, p, "aud-vmic", t("vmic.title"), s.vmic_enabled) {
             ui.add_space(6.0);
-            row(ui, p, "", |ui| ui.checkbox(&mut s.vmic_enabled, t("vmic.enable")));
+            row(ui, p, "", |ui| switch(ui, &mut s.vmic_enabled, t("vmic.enable")));
             let auto = audio::find_virtual_cable(&outputs);
             row(ui, p, t("vmic.device"), |ui| {
                 let shown = if s.vmic_device.is_empty() {
@@ -1312,22 +1346,22 @@ impl App {
                 let o = [("reverse", t("vmic.route_reverse").to_string()), ("both", t("vmic.route_both").to_string())];
                 segmented(ui, p, &mut s.vmic_route, &o, None)
             });
-            row(ui, p, t("vmic.volume"), |ui| ui.add(egui::Slider::new(&mut s.vmic_volume, 0.0..=1.5).show_value(false)));
+            row(ui, p, t("vmic.volume"), |ui| slim(ui, egui::Slider::new(&mut s.vmic_volume, 0.0..=1.5).show_value(false)));
             ui.add_space(4.0);
-            row(ui, p, "", |ui| ui.checkbox(&mut s.vmic_own_voice, t("vmic.own")));
+            row(ui, p, "", |ui| switch(ui, &mut s.vmic_own_voice, t("vmic.own")));
             row(ui, p, t("vmic.own_device"), |ui| Self::device_combo(ui, "vmic_own", &mut s.vmic_own_device, &inputs, &[(DEV_DEFAULT, "aud.default")]));
-            row(ui, p, t("vmic.own_volume"), |ui| ui.add(egui::Slider::new(&mut s.vmic_own_volume, 0.0..=1.5).show_value(false)));
-            row(ui, p, t("vmic.own_reverse"), |ui| ui.add(egui::Slider::new(&mut s.vmic_own_reverse, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0))));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.vmic_duck, t("vmic.duck")));
+            row(ui, p, t("vmic.own_volume"), |ui| slim(ui, egui::Slider::new(&mut s.vmic_own_volume, 0.0..=1.5).show_value(false)));
+            row(ui, p, t("vmic.own_reverse"), |ui| slim(ui, egui::Slider::new(&mut s.vmic_own_reverse, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0))));
+            row(ui, p, "", |ui| switch(ui, &mut s.vmic_duck, t("vmic.duck")));
             hint(ui, p, t("vmic.note"));
             ui.add_space(8.0);
         }
         if section_header(ui, p, "aud-eco", t("aud.economy"), false) {
             ui.add_space(6.0);
-            row(ui, p, "", |ui| ui.checkbox(&mut s.gate_enabled, t("aud.gate")));
-            row(ui, p, t("aud.gate_db"), |ui| ui.add(egui::Slider::new(&mut s.gate_threshold_db, -80.0..=-10.0).suffix(" dB")));
-            row(ui, p, t("aud.gate_hang"), |ui| ui.add(egui::Slider::new(&mut s.gate_hang_ms, 200..=5000).suffix(" ms")));
-            row(ui, p, t("aud.in_buffer"), |ui| ui.add(egui::Slider::new(&mut s.max_input_buffer_s, 5.0..=120.0).suffix(" s")));
+            row(ui, p, "", |ui| switch(ui, &mut s.gate_enabled, t("aud.gate")));
+            row(ui, p, t("aud.gate_db"), |ui| slim(ui, egui::Slider::new(&mut s.gate_threshold_db, -80.0..=-10.0).suffix(" dB")));
+            row(ui, p, t("aud.gate_hang"), |ui| slim(ui, egui::Slider::new(&mut s.gate_hang_ms, 200..=5000).suffix(" ms")));
+            row(ui, p, t("aud.in_buffer"), |ui| slim(ui, egui::Slider::new(&mut s.max_input_buffer_s, 5.0..=120.0).suffix(" s")));
             ui.add_space(8.0);
         }
         *self.sh.ctrl.volumes.lock().unwrap() = crate::controller::Volumes::from(&s);
@@ -1348,17 +1382,17 @@ impl App {
             row(ui, p, t("sm.mode"), |ui| segmented(ui, p, &mut s.overlay_mode, &modes, None));
             hint(ui, p, match s.overlay_mode.as_str() { "blocks" => t("sm.blocks_hint"), "reviewed" => t("sm.reviewed_hint"), _ => t("sm.live_hint") });
             if s.overlay_mode != "live" {
-                row(ui, p, t("sm.chars"), |ui| ui.add(egui::Slider::new(&mut s.cue_chars, 24..=80)));
-                row(ui, p, t("sm.cps"), |ui| ui.add(egui::Slider::new(&mut s.cue_cps, 8.0..=30.0).step_by(0.5)));
+                row(ui, p, t("sm.chars"), |ui| slim(ui, egui::Slider::new(&mut s.cue_chars, 24..=80)));
+                row(ui, p, t("sm.cps"), |ui| slim(ui, egui::Slider::new(&mut s.cue_cps, 8.0..=30.0).step_by(0.5)));
                 hint(ui, p, t("sm.timing_hint"));
             }
-            row(ui, p, t("sm.hints"), |ui| ui.add(egui::TextEdit::multiline(&mut s.rev_hints).hint_text(t("sm.hints_ph")).desired_rows(3).desired_width(ui.available_width())));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.cap_vocab, t("sm.vocab")));
+            row(ui, p, t("sm.hints"), |ui| ui.add(egui::TextEdit::multiline(&mut s.rev_hints).margin(egui::Margin::symmetric(8, 6)).hint_text(t("sm.hints_ph")).desired_rows(3).desired_width(ui.available_width())));
+            row(ui, p, "", |ui| switch(ui, &mut s.cap_vocab, t("sm.vocab")));
             hint(ui, p, t("sm.hints_hint"));
             if s.overlay_mode == "reviewed" {
                 row(ui, p, t("sm.model"), |ui| transcribe_page::model_combo(ui, p, "rev-model", &mut s.rev_model, "text"));
-                row(ui, p, "", |ui| ui.checkbox(&mut s.rev_search, t("sm.search")));
-                row(ui, p, t("sm.delay"), |ui| ui.add(egui::Slider::new(&mut s.rev_delay_s, 2.0..=20.0).step_by(0.5).suffix(" s")));
+                row(ui, p, "", |ui| switch(ui, &mut s.rev_search, t("sm.search")));
+                row(ui, p, t("sm.delay"), |ui| slim(ui, egui::Slider::new(&mut s.rev_delay_s, 2.0..=20.0).step_by(0.5).suffix(" s")));
                 let auto = self.sh.live.lock().unwrap().auto_glossary.clone();
                 if !auto.is_empty() {
                     row(ui, p, t("sm.auto"), |ui| {
@@ -1428,89 +1462,89 @@ impl App {
                     for f in fonts.iter() { ui.selectable_value(&mut s.overlay_font, f.clone(), f); }
                 });
             });
-            row(ui, p, t("sub.size"), |ui| ui.add(egui::Slider::new(&mut s.overlay_font_size, 12.0..=96.0).step_by(1.0).suffix(" px")));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.overlay_bold, t("sub.bold")));
+            row(ui, p, t("sub.size"), |ui| slim(ui, egui::Slider::new(&mut s.overlay_font_size, 12.0..=96.0).step_by(1.0).suffix(" px")));
+            row(ui, p, "", |ui| switch(ui, &mut s.overlay_bold, t("sub.bold")));
             row(ui, p, t("sub.colour"), |ui| Self::colour(ui, &mut s.overlay_fg));
-            row(ui, p, t("sub.text_alpha"), |ui| ui.add(egui::Slider::new(&mut s.overlay_text_alpha, 0.3..=1.0).show_value(false)));
+            row(ui, p, t("sub.text_alpha"), |ui| slim(ui, egui::Slider::new(&mut s.overlay_text_alpha, 0.3..=1.0).show_value(false)));
             row(ui, p, t("sub.align"), |ui| {
                 let opts = [("left", t("sub.left").to_string()), ("center", t("sub.center").to_string()), ("right", t("sub.right").to_string())];
                 segmented(ui, p, &mut s.overlay_align, &opts, None)
             });
-            row(ui, p, t("sub.lines"), |ui| ui.add(egui::Slider::new(&mut s.overlay_lines, 1..=8)));
-            row(ui, p, t("sub.spacing"), |ui| ui.add(egui::Slider::new(&mut s.overlay_line_spacing, 0.0..=30.0).suffix(" px")));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.overlay_show_partial, t("sub.partial")));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.overlay_partial_dim, t("sub.partial_dim")));
+            row(ui, p, t("sub.lines"), |ui| slim(ui, egui::Slider::new(&mut s.overlay_lines, 1..=8)));
+            row(ui, p, t("sub.spacing"), |ui| slim(ui, egui::Slider::new(&mut s.overlay_line_spacing, 0.0..=30.0).suffix(" px")));
+            row(ui, p, "", |ui| switch(ui, &mut s.overlay_show_partial, t("sub.partial")));
+            row(ui, p, "", |ui| switch(ui, &mut s.overlay_partial_dim, t("sub.partial_dim")));
             ui.add_space(8.0);
         }
         if section_header(ui, p, "sub-fx", t("sub.effects"), true) {
             ui.add_space(6.0);
-            row(ui, p, t("sub.outline"), |ui| ui.add(egui::Slider::new(&mut s.overlay_outline_px, 0.0..=6.0).step_by(0.5).suffix(" px")));
+            row(ui, p, t("sub.outline"), |ui| slim(ui, egui::Slider::new(&mut s.overlay_outline_px, 0.0..=6.0).step_by(0.5).suffix(" px")));
             row(ui, p, t("sub.outline_colour"), |ui| Self::colour(ui, &mut s.overlay_outline_fg));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.overlay_shadow, t("sub.shadow")));
+            row(ui, p, "", |ui| switch(ui, &mut s.overlay_shadow, t("sub.shadow")));
             row(ui, p, t("sub.bg"), |ui| Self::colour(ui, &mut s.overlay_bg));
-            row(ui, p, t("sub.bg_alpha"), |ui| ui.add(egui::Slider::new(&mut s.overlay_bg_alpha, 0.0..=1.0).show_value(false)));
-            row(ui, p, t("sub.padding"), |ui| ui.add(egui::Slider::new(&mut s.overlay_padding, 0.0..=60.0).suffix(" px")));
+            row(ui, p, t("sub.bg_alpha"), |ui| slim(ui, egui::Slider::new(&mut s.overlay_bg_alpha, 0.0..=1.0).show_value(false)));
+            row(ui, p, t("sub.padding"), |ui| slim(ui, egui::Slider::new(&mut s.overlay_padding, 0.0..=60.0).suffix(" px")));
             ui.add_space(8.0);
         }
         if section_header(ui, p, "sub-src", t("sub.source"), false) {
             ui.add_space(6.0);
-            row(ui, p, "", |ui| ui.checkbox(&mut s.overlay_show_source, t("sub.show_source")));
+            row(ui, p, "", |ui| switch(ui, &mut s.overlay_show_source, t("sub.show_source")));
             row(ui, p, t("sub.position"), |ui| {
                 let opts = [("above", t("sub.above").to_string()), ("below", t("sub.below").to_string())];
                 segmented(ui, p, &mut s.overlay_source_pos, &opts, None)
             });
             row(ui, p, t("sub.source_colour"), |ui| Self::colour(ui, &mut s.overlay_source_fg));
-            row(ui, p, t("sub.source_scale"), |ui| ui.add(egui::Slider::new(&mut s.overlay_source_scale, 0.4..=1.0).show_value(false)));
+            row(ui, p, t("sub.source_scale"), |ui| slim(ui, egui::Slider::new(&mut s.overlay_source_scale, 0.4..=1.0).show_value(false)));
             ui.add_space(8.0);
         }
         if section_header(ui, p, "sub-win", t("sub.window"), false) {
             ui.add_space(6.0);
-            row(ui, p, t("sub.width"), |ui| ui.add(egui::Slider::new(&mut s.overlay_width, 400.0..=3000.0).step_by(10.0).suffix(" px")));
+            row(ui, p, t("sub.width"), |ui| slim(ui, egui::Slider::new(&mut s.overlay_width, 400.0..=3000.0).step_by(10.0).suffix(" px")));
             row(ui, p, t("sub.position"), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 for (k, w) in [("sub.bottom", 0u8), ("sub.top", 1), ("sub.middle", 2)] {
                     if button(ui, p, None, t(k), 0, 0.0, 26.0).clicked() { overlay::place_preset(&mut s, monitor, w); }
                 }
             });
-            row(ui, p, t("sub.clear_after"), |ui| ui.add(egui::Slider::new(&mut s.overlay_clear_after_s, 0.0..=60.0).suffix(" s")));
-            row(ui, p, t("sub.line_timeout"), |ui| ui.add(egui::Slider::new(&mut s.line_timeout_s, 0.5..=10.0).step_by(0.1).suffix(" s")));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.overlay_click_through, t("sub.click_through")));
+            row(ui, p, t("sub.clear_after"), |ui| slim(ui, egui::Slider::new(&mut s.overlay_clear_after_s, 0.0..=60.0).suffix(" s")));
+            row(ui, p, t("sub.line_timeout"), |ui| slim(ui, egui::Slider::new(&mut s.line_timeout_s, 0.5..=10.0).step_by(0.1).suffix(" s")));
+            row(ui, p, "", |ui| switch(ui, &mut s.overlay_click_through, t("sub.click_through")));
             hint(ui, p, t("sub.mouse_hint"));
             ui.add_space(8.0);
         }
         if section_header(ui, p, "sub-panel", t("sub.panel"), false) {
             ui.add_space(6.0);
-            row(ui, p, "", |ui| ui.checkbox(&mut s.floating_enabled, t("sub.panel_show")));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.floating_show_rotation, t("sub.panel_rot")));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.floating_show_cost, t("sub.panel_cost")));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.floating_show_elapsed, t("sub.panel_time")));
+            row(ui, p, "", |ui| switch(ui, &mut s.floating_enabled, t("sub.panel_show")));
+            row(ui, p, "", |ui| switch(ui, &mut s.floating_show_rotation, t("sub.panel_rot")));
+            row(ui, p, "", |ui| switch(ui, &mut s.floating_show_cost, t("sub.panel_cost")));
+            row(ui, p, "", |ui| switch(ui, &mut s.floating_show_elapsed, t("sub.panel_time")));
             ui.add_space(8.0);
         }
         if section_header(ui, p, "sub-mqtt", t("mq.title"), false) {
             ui.add_space(6.0);
-            row(ui, p, "", |ui| ui.checkbox(&mut s.mqtt_enabled, t("mq.enabled")));
-            row(ui, p, t("mq.host"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt_host).hint_text("broker.example.org").desired_width(ui.available_width())));
+            row(ui, p, "", |ui| switch(ui, &mut s.mqtt_enabled, t("mq.enabled")));
+            row(ui, p, t("mq.host"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt_host).margin(egui::Margin::symmetric(8, 5)).hint_text("broker.example.org").desired_width(ui.available_width())));
             row(ui, p, t("mq.port"), |ui| ui.add(egui::DragValue::new(&mut s.mqtt_port).range(1..=65535)));
             row(ui, p, "", |ui| {
                 let was = s.mqtt_tls;
-                ui.checkbox(&mut s.mqtt_tls, t("mq.tls"));
+                switch(ui, &mut s.mqtt_tls, t("mq.tls"));
                 if s.mqtt_tls != was { s.mqtt_port = if s.mqtt_tls { 8883 } else { 1883 }; }
             });
-            row(ui, p, t("mq.user"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt_user).desired_width(ui.available_width())));
+            row(ui, p, t("mq.user"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt_user).margin(egui::Margin::symmetric(8, 5)).desired_width(ui.available_width())));
             row(ui, p, t("mq.password"), |ui| {
-                let r = ui.add(egui::TextEdit::singleline(&mut self.mqtt_password).password(true).hint_text(t("mq.password_hint")).desired_width(ui.available_width()));
+                let r = ui.add(egui::TextEdit::singleline(&mut self.mqtt_password).margin(egui::Margin::symmetric(8, 5)).password(true).hint_text(t("mq.password_hint")).desired_width(ui.available_width()));
                 if r.lost_focus() || r.changed() {
                     self.sh.secrets.set(crate::mqtt::PASSWORD_SECRET, &self.mqtt_password);
                 }
             });
-            row(ui, p, t("mq.topic"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt_topic).font(mono(12.0)).desired_width(ui.available_width())));
-            row(ui, p, t("mq.client"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt_client_id).hint_text("strila-…").desired_width(ui.available_width())));
+            row(ui, p, t("mq.topic"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt_topic).margin(egui::Margin::symmetric(8, 5)).font(mono(12.0)).desired_width(ui.available_width())));
+            row(ui, p, t("mq.client"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt_client_id).margin(egui::Margin::symmetric(8, 5)).hint_text("strila-…").desired_width(ui.available_width())));
             let q = [("0", "0".to_string()), ("1", "1".to_string()), ("2", "2".to_string())];
             let mut qs = s.mqtt_qos.to_string();
             row(ui, p, t("mq.qos"), |ui| segmented(ui, p, &mut qs, &q, None));
             s.mqtt_qos = qs.parse().unwrap_or(0);
             row(ui, p, t("mq.filter"), |ui| mqtt_filter_combo(ui, "mq1-filter", &mut s.mqtt_filter));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.mqtt_partials, t("mq.partials")));
+            row(ui, p, "", |ui| switch(ui, &mut s.mqtt_partials, t("mq.partials")));
             let busy = self.tool_busy.load(std::sync::atomic::Ordering::Relaxed);
             if ui.add_enabled(!busy && !s.mqtt_host.trim().is_empty(), egui::Button::new(t("mq.test"))).clicked() {
                 let cfg = crate::mqtt::MqttCfg::from_settings(&s, self.mqtt_password.clone());
@@ -1523,23 +1557,23 @@ impl App {
         }
         if section_header(ui, p, "sub-mqtt2", t("mq.title2"), false) {
             ui.add_space(6.0);
-            row(ui, p, "", |ui| ui.checkbox(&mut s.mqtt2_enabled, t("mq.enabled2")));
-            row(ui, p, t("mq.host"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt2_host).hint_text("broker2.example.org").desired_width(ui.available_width())));
+            row(ui, p, "", |ui| switch(ui, &mut s.mqtt2_enabled, t("mq.enabled2")));
+            row(ui, p, t("mq.host"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt2_host).margin(egui::Margin::symmetric(8, 5)).hint_text("broker2.example.org").desired_width(ui.available_width())));
             row(ui, p, t("mq.port"), |ui| ui.add(egui::DragValue::new(&mut s.mqtt2_port).range(1..=65535)));
             row(ui, p, "", |ui| {
                 let was = s.mqtt2_tls;
-                ui.checkbox(&mut s.mqtt2_tls, t("mq.tls"));
+                switch(ui, &mut s.mqtt2_tls, t("mq.tls"));
                 if s.mqtt2_tls != was { s.mqtt2_port = if s.mqtt2_tls { 8883 } else { 1883 }; }
             });
-            row(ui, p, t("mq.user"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt2_user).desired_width(ui.available_width())));
+            row(ui, p, t("mq.user"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt2_user).margin(egui::Margin::symmetric(8, 5)).desired_width(ui.available_width())));
             row(ui, p, t("mq.password"), |ui| {
-                let r = ui.add(egui::TextEdit::singleline(&mut self.mqtt2_password).password(true).hint_text(t("mq.password_hint")).desired_width(ui.available_width()));
+                let r = ui.add(egui::TextEdit::singleline(&mut self.mqtt2_password).margin(egui::Margin::symmetric(8, 5)).password(true).hint_text(t("mq.password_hint")).desired_width(ui.available_width()));
                 if r.lost_focus() || r.changed() {
                     self.sh.secrets.set(crate::mqtt::PASSWORD_SECRET2, &self.mqtt2_password);
                 }
             });
-            row(ui, p, t("mq.topic"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt2_topic).font(mono(12.0)).desired_width(ui.available_width())));
-            row(ui, p, t("mq.client"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt2_client_id).hint_text("strila-…").desired_width(ui.available_width())));
+            row(ui, p, t("mq.topic"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt2_topic).margin(egui::Margin::symmetric(8, 5)).font(mono(12.0)).desired_width(ui.available_width())));
+            row(ui, p, t("mq.client"), |ui| ui.add(egui::TextEdit::singleline(&mut s.mqtt2_client_id).margin(egui::Margin::symmetric(8, 5)).hint_text("strila-…").desired_width(ui.available_width())));
             row(ui, p, t("mq.filter"), |ui| mqtt_filter_combo(ui, "mq2-filter", &mut s.mqtt2_filter));
             let busy = self.tool_busy.load(std::sync::atomic::Ordering::Relaxed);
             if ui.add_enabled(!busy && !s.mqtt2_host.trim().is_empty(), egui::Button::new(t("mq.test"))).clicked() {
@@ -1562,11 +1596,11 @@ impl App {
                 segmented(ui, p, &mut s.session_strategy, &o, None)
             });
             hint(ui, p, if s.session_strategy == "overlap" { t("ses.overlap") } else { t("ses.resume") });
-            row(ui, p, "", |ui| ui.checkbox(&mut s.use_compression, t("ses.compression")));
-            row(ui, p, t("ses.soft"), |ui| ui.add(egui::Slider::new(&mut s.rotate_soft_min, 1.0..=9.5).step_by(0.1).suffix(" min")));
-            row(ui, p, t("ses.hard"), |ui| ui.add(egui::Slider::new(&mut s.rotate_hard_min, 1.0..=9.8).step_by(0.1).suffix(" min")));
-            row(ui, p, t("ses.drain"), |ui| ui.add(egui::Slider::new(&mut s.overlap_drain_s, 0.5..=10.0).step_by(0.5).suffix(" s")));
-            row(ui, p, t("ses.silence"), |ui| ui.add(egui::Slider::new(&mut s.silence_db, -80.0..=-10.0).suffix(" dB")));
+            row(ui, p, "", |ui| switch(ui, &mut s.use_compression, t("ses.compression")));
+            row(ui, p, t("ses.soft"), |ui| slim(ui, egui::Slider::new(&mut s.rotate_soft_min, 1.0..=9.5).step_by(0.1).suffix(" min")));
+            row(ui, p, t("ses.hard"), |ui| slim(ui, egui::Slider::new(&mut s.rotate_hard_min, 1.0..=9.8).step_by(0.1).suffix(" min")));
+            row(ui, p, t("ses.drain"), |ui| slim(ui, egui::Slider::new(&mut s.overlap_drain_s, 0.5..=10.0).step_by(0.5).suffix(" s")));
+            row(ui, p, t("ses.silence"), |ui| slim(ui, egui::Slider::new(&mut s.silence_db, -80.0..=-10.0).suffix(" dB")));
             ui.add_space(8.0);
         }
         if section_header(ui, p, "ses-timer", t("tmr.title"), true) {
@@ -1589,7 +1623,7 @@ impl App {
     fn timer_section(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings) {
         let time_field = |ui: &mut egui::Ui, v: &mut String| {
             let ok = crate::schedule::parse_hhmm(v).is_some();
-            let r = ui.add(egui::TextEdit::singleline(v).desired_width(64.0).font(mono(12.5)).hint_text("09:30")
+            let r = ui.add(egui::TextEdit::singleline(v).margin(egui::Margin::symmetric(8, 5)).desired_width(64.0).font(mono(12.5)).hint_text("09:30")
                 .text_color(if ok { p.text } else { p.err }));
             if !ok { r.on_hover_text(t("tmr.bad_time")); }
             ok
@@ -1597,7 +1631,7 @@ impl App {
         let view = self.sh.timer.lock().unwrap().clone();
         let now = chrono::Local::now().naive_local();
         // автозупинка
-        row(ui, p, "", |ui| ui.checkbox(&mut s.timer_stop_enabled, t("tmr.stop")));
+        row(ui, p, "", |ui| switch(ui, &mut s.timer_stop_enabled, t("tmr.stop")));
         if s.timer_stop_enabled {
             row(ui, p, t("tmr.mode"), |ui| {
                 let o = [("after", t("tmr.mode_after").to_string()), ("at", t("tmr.mode_at").to_string())];
@@ -1621,7 +1655,7 @@ impl App {
         }
         ui.add_space(4.0);
         // автозапуск
-        row(ui, p, "", |ui| ui.checkbox(&mut s.timer_start_enabled, t("tmr.start")));
+        row(ui, p, "", |ui| switch(ui, &mut s.timer_start_enabled, t("tmr.start")));
         if s.timer_start_enabled {
             let ok = row(ui, p, t("tmr.at"), |ui| time_field(ui, &mut s.timer_start_at));
             row(ui, p, t("tmr.repeat"), |ui| {
@@ -1644,7 +1678,7 @@ impl App {
         if section_header(ui, p, "dlg-save", t("nav.dialogue"), true) {
             ui.add_space(6.0);
             row(ui, p, t("dlg.folder_label"), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut s.output_dir).desired_width(ui.available_width() - 90.0));
+                ui.add(egui::TextEdit::singleline(&mut s.output_dir).margin(egui::Margin::symmetric(8, 5)).desired_width(ui.available_width() - 90.0));
                 if button(ui, p, None, t("btn.choose"), 0, 0.0, 26.0).clicked() {
                     if let Some(f) = rfd::FileDialog::new().pick_folder() { s.output_dir = f.display().to_string(); }
                 }
@@ -1655,7 +1689,7 @@ impl App {
             for (code, label) in [("html", t("dlg.fmt_html")), ("md", "Markdown"), ("srt", "SRT"), ("csv", "CSV (Excel)")] {
                 row(ui, p, if code == "html" { t("dlg.auto_formats") } else { "" }, |ui| {
                     let mut on = f.iter().any(|x| x == code);
-                    if ui.checkbox(&mut on, label).changed() {
+                    if switch(ui, &mut on, label).changed() {
                         if on { f.push(code.into()) } else { f.retain(|x| x != code) }
                     }
                 });
@@ -1665,8 +1699,8 @@ impl App {
         }
         if section_header(ui, p, "dlg-rec", t("dlg.rec"), true) {
             ui.add_space(6.0);
-            row(ui, p, "", |ui| ui.checkbox(&mut s.record_output_wav, t("dlg.rec_out")));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.record_input_wav, t("dlg.rec_in")));
+            row(ui, p, "", |ui| switch(ui, &mut s.record_output_wav, t("dlg.rec_out")));
+            row(ui, p, "", |ui| switch(ui, &mut s.record_input_wav, t("dlg.rec_in")));
             ui.add_space(8.0);
         }
         *self.sh.settings.lock().unwrap() = s;
@@ -1698,7 +1732,7 @@ impl App {
         });
         {
             let mut s = self.sh.settings.lock().unwrap();
-            if ui.checkbox(&mut s.verbose_log, t("log.verbose")).changed() { logging::set_verbose(s.verbose_log); }
+            if switch(ui, &mut s.verbose_log, t("log.verbose")).changed() { logging::set_verbose(s.verbose_log); }
         }
         ui.add_space(8.0);
         hrule(ui, p);
@@ -1858,43 +1892,65 @@ impl eframe::App for App {
         SIMPLE_UI.store(self.sh.settings.lock().unwrap().ui_simple, std::sync::atomic::Ordering::Relaxed);
         HIDDEN_SECTIONS.store(0, std::sync::atomic::Ordering::Relaxed);
         self.apply_theme(ctx, &p);
+        card_colours(&p);
         self.hotkeys(ctx);
         self.poll_meeting();
         {
             let s = self.sh.settings.lock().unwrap().clone();
             self.sh.sync_subtitles(&s);
         }
-        egui::SidePanel::left("sidebar").exact_width(232.0).resizable(false)
-            .frame(egui::Frame::new().fill(p.panel).inner_margin(Margin::symmetric(10, 0))
-                .stroke(Stroke::new(1.0_f32, p.divider)))
+        // Каркас як у Linear: бічна панель на тлі вікна, а вміст лежить на заокругленій панелі з відступом 8 px.
+        let scr = ctx.screen_rect();
+        let content = Rect::from_min_max(Pos2::new(scr.left() + 232.0, scr.top() + 8.0), Pos2::new(scr.right() - 8.0, scr.bottom() - 8.0));
+        {
+            let bg = ctx.layer_painter(egui::LayerId::background());
+            bg.rect_filled(scr, 0.0, p.app);
+            bg.add(egui::Shape::Rect(egui::epaint::RectShape::new(content, 10.0, p.panel, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside)
+                .with_blur_width(0.0)));
+        }
+        let clear = Color32::TRANSPARENT;
+        egui::SidePanel::left("sidebar").exact_width(232.0).resizable(false).show_separator_line(false)
+            .frame(egui::Frame::new().fill(clear).inner_margin(Margin { left: 10, right: 10, top: 0, bottom: 0 }))
             .show(ctx, |ui| self.sidebar(ui, &p));
-        egui::TopBottomPanel::top("toolbar").exact_height(56.0)
-            .frame(egui::Frame::new().fill(p.app).inner_margin(Margin::symmetric(14, 0)))
-            .show(ctx, |ui| self.toolbar(ui, &p));
-        egui::TopBottomPanel::bottom("status").exact_height(28.0)
-            .frame(egui::Frame::new().fill(p.app).inner_margin(Margin::symmetric(12, 0)))
-            .show(ctx, |ui| self.status_bar(ui, &p));
+        egui::TopBottomPanel::top("toolbar").exact_height(52.0).show_separator_line(false)
+            .frame(egui::Frame::new().fill(clear).outer_margin(Margin { left: 0, right: 8, top: 8, bottom: 0 })
+                .inner_margin(Margin::symmetric(12, 0)))
+            .show(ctx, |ui| {
+                let r = ui.max_rect().expand2(Vec2::new(12.0, 0.0));
+                ui.painter().line_segment([Pos2::new(r.left() + 1.0, r.bottom()), Pos2::new(r.right() - 1.0, r.bottom())], Stroke::new(1.0_f32, p.divider));
+                self.toolbar(ui, &p)
+            });
+        egui::TopBottomPanel::bottom("status").exact_height(30.0).show_separator_line(false)
+            .frame(egui::Frame::new().fill(clear).outer_margin(Margin { left: 0, right: 8, top: 0, bottom: 8 })
+                .inner_margin(Margin::symmetric(12, 0)))
+            .show(ctx, |ui| {
+                let r = ui.max_rect().expand2(Vec2::new(12.0, 0.0));
+                ui.painter().line_segment([Pos2::new(r.left() + 1.0, r.top()), Pos2::new(r.right() - 1.0, r.top())], Stroke::new(1.0_f32, p.divider));
+                self.status_bar(ui, &p)
+            });
         // налаштування висуваються праворуч, а у вузькому вікні займають центр (з кнопкою «закрити»)
         let drawer = self.insp.filter(|pg| !shell::is_main(*pg));
         let drawer_fits = ctx.screen_rect().width() - 232.0 - 560.0 >= 560.0;
         if let Some(page) = drawer.filter(|_| drawer_fits) {
-            egui::SidePanel::right("inspector").default_width(420.0).width_range(360.0..=560.0).resizable(true)
-                .frame(egui::Frame::new().fill(p.panel).stroke(Stroke::new(1.0_f32, p.divider)))
-                .show(ctx, |ui| self.inspector(ui, &p, page));
+            egui::SidePanel::right("inspector").default_width(440.0).width_range(380.0..=600.0).resizable(true).show_separator_line(false)
+                .frame(egui::Frame::new().fill(clear).outer_margin(Margin { left: 0, right: 8, top: 0, bottom: 0 }))
+                .show(ctx, |ui| {
+                    let r = ui.max_rect();
+                    ui.painter().line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0_f32, p.divider));
+                    self.inspector(ui, &p, page)
+                });
         }
+        let central = egui::Frame::new().fill(clear).outer_margin(Margin { left: 0, right: 8, top: 0, bottom: 0 });
         match self.main_page {
             _ if drawer.is_some() && !drawer_fits => {
                 let page = drawer.unwrap();
-                egui::CentralPanel::default().frame(egui::Frame::new().fill(p.panel))
-                    .show(ctx, |ui| self.inspector(ui, &p, page));
+                egui::CentralPanel::default().frame(central).show(ctx, |ui| self.inspector(ui, &p, page));
             }
             Some(page) => {
-                egui::CentralPanel::default().frame(egui::Frame::new().fill(p.surface))
-                    .show(ctx, |ui| self.main_page_view(ui, &p, page));
+                egui::CentralPanel::default().frame(central).show(ctx, |ui| self.main_page_view(ui, &p, page));
             }
             None => {
-                egui::CentralPanel::default().frame(egui::Frame::new().fill(p.app))
-                    .show(ctx, |ui| self.transcript(ui, &p));
+                egui::CentralPanel::default().frame(central).show(ctx, |ui| self.transcript(ui, &p));
             }
         }
         self.palette_ui(ctx, &p);
@@ -1996,7 +2052,7 @@ impl App {
 
 /// Повзунок у відсотках із децибелами поруч.
 fn pct_slider(ui: &mut egui::Ui, p: &Pal, v: &mut f32, min: f32, max: f32) -> egui::Response {
-    let r = ui.add(egui::Slider::new(v, min..=max).show_value(false));
+    let r = slim(ui, egui::Slider::new(v, min..=max).show_value(false));
     let db = 20.0 * v.max(1e-3).log10();
     let txt = if *v <= 1e-3 { "0%".to_string() } else { format!("{:.0}% · {db:+.0} dB", *v * 100.0) };
     ui.label(RichText::new(txt).font(mono(11.5)).color(p.text3));
@@ -2030,7 +2086,7 @@ impl App {
         if !key.is_empty() && !crate::secrets::looks_like_key(&key) {
             hint(ui, p, t("sec.bad_format"));
         }
-        row(ui, p, "", |ui| ui.checkbox(&mut s.key_session_only, t("sec.session_only")));
+        row(ui, p, "", |ui| switch(ui, &mut s.key_session_only, t("sec.session_only")));
         ui.horizontal_wrapped(|ui| {
             if ui.add_enabled(!key.is_empty(), egui::Button::new(t("sec.check"))).clicked() {
                 let (k, out) = (key.clone(), self.key_check.clone());

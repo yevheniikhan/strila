@@ -5,6 +5,14 @@ All notable changes to STRILA are documented here. The format follows
 
 ## [Unreleased]
 
+### New look, in the spirit of Linear
+- Whole interface redone on one design system: neutral greys with a single indigo accent, colour only where it means something (recording, errors, reverse direction).
+- Inter (regular, medium, semibold) and JetBrains Mono are built in, so text looks the same on Windows and macOS.
+- Content sits on an inset rounded panel next to a quiet sidebar; settings pages have a large title, sentence-case section headings and grouped cards with hairline rows.
+- Switches instead of checkboxes, slimmer sliders, taller text fields, tabs-style segmented controls, a calmer Start/Stop (red only for the recording mark).
+- Command menu (Ctrl+K) with groups and key caps; transcript headers without all-caps labels; the video pipeline uses the same type as the rest of the app.
+- The floating widget lost the rainbow ring and uses the same greys as the app.
+
 ### MCP: history and live transcript for AI assistants
 - New `strila-mcp` server (next to `strila.exe`, and inside `STRILA.app/Contents/MacOS`) lets Claude Desktop, Claude Code and other MCP clients read STRILA data. It is read-only and local.
 - Tools: `get_live` (the session running now, original and translation, last N minutes or only new lines), `list_sessions`, `read_session`, `search_history` (all saved translations, meetings, captions, transcripts and summaries).

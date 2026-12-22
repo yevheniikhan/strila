@@ -17,16 +17,16 @@ use std::time::{Duration, Instant};
 pub const PILL_ID: &str = "strila-pill";
 static HIDE_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
-const BG: Color32 = Color32::from_rgba_premultiplied(17, 19, 23, 244);
-const HAIR: Color32 = Color32::from_rgba_premultiplied(24, 24, 24, 24);
+const BG: Color32 = Color32::from_rgba_premultiplied(21, 22, 25, 246);
+const HAIR: Color32 = Color32::from_rgb(0x2A, 0x2B, 0x30);
 /// 8-пунктова сітка: зовнішні відступи пігулки й проміжки між групами
 const G: f32 = 8.0;
-const FG: Color32 = Color32::from_rgb(0xF1, 0xF3, 0xF6);
-const FG2: Color32 = Color32::from_rgb(0xA9, 0xB0, 0xBC);
-const RED: Color32 = Color32::from_rgb(0xEF, 0x5A, 0x5A);
-const GREEN: Color32 = Color32::from_rgb(0x3D, 0xBE, 0x7A);
-const AMBER: Color32 = Color32::from_rgb(0xE9, 0xA2, 0x3B);
-const BLUE: Color32 = Color32::from_rgb(0x4C, 0x8D, 0xF6);
+const FG: Color32 = Color32::from_rgb(0xE9, 0xEA, 0xEC);
+const FG2: Color32 = Color32::from_rgb(0x9C, 0x9E, 0xA6);
+const RED: Color32 = Color32::from_rgb(0xEB, 0x57, 0x57);
+const GREEN: Color32 = Color32::from_rgb(0x4C, 0xB7, 0x82);
+const AMBER: Color32 = Color32::from_rgb(0xE2, 0xA2, 0x3F);
+const BLUE: Color32 = Color32::from_rgb(0x70, 0x78, 0xE0);
 
 /// Чи сховано пігулку на годину з її меню.
 pub fn hidden() -> bool {
@@ -85,52 +85,6 @@ fn db_to_k(db: f32) -> f32 {
 fn hms(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
-}
-
-/// Точки контуру капсули (прямокутник із радіусом h/2) за годинниковою стрілкою, рівномірно.
-fn capsule_path(r: Rect, n: usize) -> Vec<Pos2> {
-    let rad = r.height() / 2.0;
-    let straight = (r.width() - 2.0 * rad).max(0.0);
-    let arc = std::f32::consts::PI * rad;
-    let total = 2.0 * straight + 2.0 * arc;
-    (0..n).map(|i| {
-        let mut d = total * i as f32 / n as f32;
-        // верх зліва направо
-        if d < straight { return Pos2::new(r.left() + rad + d, r.top()); }
-        d -= straight;
-        if d < arc {
-            let a = -std::f32::consts::FRAC_PI_2 + d / rad;
-            return Pos2::new(r.right() - rad + rad * a.cos(), r.center().y + rad * a.sin());
-        }
-        d -= arc;
-        if d < straight { return Pos2::new(r.right() - rad - d, r.bottom()); }
-        d -= straight;
-        let a = std::f32::consts::FRAC_PI_2 + d / rad;
-        Pos2::new(r.left() + rad + rad * a.cos(), r.center().y + rad * a.sin())
-    }).collect()
-}
-
-/// Живий градієнтний обідок (як світіння Apple Intelligence): кольори біжать по контуру, яскравість іде за звуком.
-fn gradient_ring(painter: &egui::Painter, r: Rect, t: f64, energy: f32, stops: &[Color32]) {
-    let pts = capsule_path(r, 160);
-    let n = pts.len();
-    let lerp = |a: Color32, b: Color32, k: f32| Color32::from_rgb(
-        (a.r() as f32 + (b.r() as f32 - a.r() as f32) * k) as u8,
-        (a.g() as f32 + (b.g() as f32 - a.g() as f32) * k) as u8,
-        (a.b() as f32 + (b.b() as f32 - a.b() as f32) * k) as u8);
-    let col_at = |u: f32| {
-        let u = (u - (t as f32 * 0.18)).rem_euclid(1.0) * stops.len() as f32;
-        let i = u as usize % stops.len();
-        lerp(stops[i], stops[(i + 1) % stops.len()], u.fract())
-    };
-    let glow = 0.10 + 0.22 * energy;
-    for i in 0..n {
-        let (a, b) = (pts[i], pts[(i + 1) % n]);
-        let c = col_at(i as f32 / n as f32);
-        // м'яке світіння назовні й чітка лінія
-        painter.line_segment([a, b], Stroke::new(7.0_f32, c.gamma_multiply(glow * 0.5)));
-        painter.line_segment([a, b], Stroke::new(1.6_f32, c.gamma_multiply(0.55 + 0.45 * energy)));
-    }
 }
 
 /// Тонкий вертикальний роздільник між групами (інформація | керування).
@@ -257,7 +211,7 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     let item = |ui: &mut egui::Ui, icon: Icon, label: &str, key: &str, on: bool| -> bool {
                         let (rect, resp) = ui.allocate_exact_size(Vec2::new(280.0, 32.0), Sense::click());
-                        if resp.hovered() { ui.painter().rect_filled(rect, 8.0, Color32::from_white_alpha(16)); }
+                        if resp.hovered() { ui.painter().rect_filled(rect, 6.0, Color32::from_rgb(0x22, 0x23, 0x28)); }
                         paint_icon(ui.painter(), Rect::from_center_size(Pos2::new(rect.left() + 18.0, rect.center().y), Vec2::splat(14.0)),
                                    icon, if on { BLUE } else { FG2 });
                         ui.painter().text(Pos2::new(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, label, ui_font(13.0), FG);
@@ -305,7 +259,7 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
             // ---------- «Написати й озвучити» прямо над пігулкою
             if compose { ui.scope(|ui| {
                 ui.multiply_opacity(compose_a.max(0.05));
-                let fr = egui::Frame::new().fill(Color32::from_rgb(0x1A, 0x1D, 0x22)).stroke(Stroke::new(1.0_f32, HAIR)).corner_radius(20)
+                let fr = egui::Frame::new().fill(Color32::from_rgb(0x16, 0x17, 0x1A)).stroke(Stroke::new(1.0_f32, HAIR)).corner_radius(12)
                     .inner_margin(egui::Margin::same(12))
                     .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(100) });
                 fr.show(ui, |ui| super::speak_widget::compose_compact(ui, ctx, &p, sh, &mut s));
@@ -407,7 +361,7 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                         let label = format!("{} · {}", t("pill.start"), title);
                         let g = ui.painter().layout_no_wrap(label.clone(), ui_font(12.5), FG);
                         let (br, bresp) = ui.allocate_exact_size(Vec2::new(g.size().x + 34.0, 28.0), Sense::click());
-                        if bresp.hovered() { ui.painter().rect_filled(br, 14.0, Color32::from_white_alpha(14)); }
+                        if bresp.hovered() { ui.painter().rect_filled(br, 6.0, Color32::from_rgb(0x20, 0x21, 0x25)); }
                         paint_icon(ui.painter(), Rect::from_center_size(Pos2::new(br.left() + 13.0, br.center().y), Vec2::splat(11.0)), Icon::Play, FG);
                         ui.painter().galley(Pos2::new(br.left() + 26.0, br.center().y - g.size().y / 2.0), g, FG);
                         if bresp.hovered() { hint = Some(t("pill.h_start").to_string()); }
@@ -419,8 +373,8 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                         ui.add_space(2.0);
                         let ghost = |ui: &mut egui::Ui, icon: Icon, on: bool| -> egui::Response {
                             let (r, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                            let bg = if on { Color32::from_white_alpha(28) } else if resp.hovered() { Color32::from_white_alpha(16) } else { Color32::TRANSPARENT };
-                            ui.painter().rect_filled(r, 14.0, bg);
+                            let bg = if on { Color32::from_rgb(0x2A, 0x2B, 0x31) } else if resp.hovered() { Color32::from_rgb(0x22, 0x23, 0x28) } else { Color32::TRANSPARENT };
+                            ui.painter().rect_filled(r.shrink(1.0), 6.0, bg);
                             paint_icon(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(14.0)), icon, if on || resp.hovered() { FG } else { FG2 });
                             resp
                         };
@@ -432,7 +386,7 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                             }
                             // стоп: червоний квадрат, як у Loom
                             let (r, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                            if resp.hovered() { ui.painter().rect_filled(r, 14.0, Color32::from_white_alpha(16)); }
+                            if resp.hovered() { ui.painter().rect_filled(r.shrink(1.0), 6.0, Color32::from_rgb(0x22, 0x23, 0x28)); }
                             ui.painter().rect_filled(Rect::from_center_size(r.center(), Vec2::splat(11.0)), 2.5, RED);
                             if resp.hovered() {
                                 hint = Some(match job { Job::Captions => t("pill.stop_captions"), Job::Meeting => t("pill.stop_meeting"), _ => t("pill.stop_translate") }.to_string());
@@ -456,21 +410,6 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                 });
             });
             ui.data_mut(|d| d.insert_temp(hint_id, hint.clone()));
-            // живий градієнтний обідок під час роботи: плавно з'являється й гасне
-            let on = ctx.animate_bool_with_time(egui::Id::new("pill-ring"), matches!(mode, Mode::Listening | Mode::Speaking | Mode::Preparing), 0.35);
-            if on > 0.01 && problem_err.is_none() {
-                let energy = match mode {
-                    Mode::Speaking => db_to_k(levels.1).max(0.5),
-                    Mode::Listening => db_to_k(if job == Job::Meeting { meeting.map(|m| m.1.0.max(m.1.1)).unwrap_or(-90.0) } else { levels.0 }),
-                    _ => 0.3,
-                } * on;
-                let stops: &[Color32] = if mode == Mode::Speaking {
-                    &[Color32::from_rgb(0x3D, 0xBE, 0x7A), Color32::from_rgb(0x2D, 0xC4, 0xC4), Color32::from_rgb(0x9B, 0xE1, 0x5D)]
-                } else {
-                    &[Color32::from_rgb(0x4C, 0x8D, 0xF6), Color32::from_rgb(0x9B, 0x6B, 0xF2), Color32::from_rgb(0xF2, 0x6B, 0xA8), Color32::from_rgb(0xF5, 0xA6, 0x4B)]
-                };
-                gradient_ring(ui.painter(), shown.response.rect, now, energy, stops);
-            }
             let body = ui.interact(shown.response.rect, egui::Id::new("pill-body"), Sense::click_and_drag());
             if body.drag_started() { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
             if body.secondary_clicked() { menu_open = !menu_open; }

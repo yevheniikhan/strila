@@ -50,14 +50,14 @@ impl App {
         row(ui, p, "", |ui| segmented(ui, p, &mut s.trn_source, &opts, None));
         match s.trn_source.as_str() {
             "url" => {
-                row(ui, p, "URL", |ui| ui.add(egui::TextEdit::singleline(&mut s.trn_url).hint_text("https://www.youtube.com/watch?v=…")
+                row(ui, p, "URL", |ui| ui.add(egui::TextEdit::singleline(&mut s.trn_url).margin(egui::Margin::symmetric(8, 5)).hint_text("https://www.youtube.com/watch?v=…")
                     .desired_width(ui.available_width())));
                 hint(ui, p, t("trn.url_hint"));
             }
             "dialogue" => hint(ui, p, t("trn.dialogue_hint")),
             _ => {
                 row(ui, p, t("trn.file"), |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut s.trn_file).desired_width(ui.available_width() - 90.0));
+                    ui.add(egui::TextEdit::singleline(&mut s.trn_file).margin(egui::Margin::symmetric(8, 5)).desired_width(ui.available_width() - 90.0));
                     if button(ui, p, None, t("btn.choose"), 0, 0.0, 26.0).clicked() {
                         if let Some(f) = rfd::FileDialog::new().add_filter(t("trn.media_filter"), MEDIA_EXT).pick_file() {
                             s.trn_file = f.display().to_string();
@@ -97,11 +97,11 @@ impl App {
             let langs = [("auto", t("trn.lang_auto").to_string()), ("uk", "UK".to_string()), ("en", "EN".to_string()), ("uk,en", "UK + EN".to_string())];
             row(ui, p, t("trn.lang"), |ui| segmented(ui, p, &mut s.trn_language, &langs, None));
             if s.trn_engine != "whisper" {
-                row(ui, p, "", |ui| ui.checkbox(&mut s.trn_timestamps, t("trn.timestamps")));
-                row(ui, p, "", |ui| ui.checkbox(&mut s.trn_diarization, t("trn.diarization")));
+                row(ui, p, "", |ui| switch(ui, &mut s.trn_timestamps, t("trn.timestamps")));
+                row(ui, p, "", |ui| switch(ui, &mut s.trn_diarization, t("trn.diarization")));
                 row(ui, p, "", |ui| ui.add_enabled(!s.trn_timestamps && !s.trn_diarization, egui::Checkbox::new(&mut s.trn_smart, t("trn.smart"))));
             }
-            row(ui, p, "", |ui| ui.checkbox(&mut s.trn_use_glossary, t("trn.use_glossary")));
+            row(ui, p, "", |ui| switch(ui, &mut s.trn_use_glossary, t("trn.use_glossary")));
             if s.trn_engine != "whisper" {
                 hint(ui, p, t("trn.asr_hint"));
             }
@@ -109,14 +109,14 @@ impl App {
         }
         if section_header(ui, p, "trn-ai", t("trn.h_ai"), true) {
             ui.add_space(6.0);
-            row(ui, p, "", |ui| ui.checkbox(&mut s.trn_proofread, t("trn.proofread")));
+            row(ui, p, "", |ui| switch(ui, &mut s.trn_proofread, t("trn.proofread")));
             row(ui, p, "", |ui| ui.add_enabled(s.trn_proofread, egui::Checkbox::new(&mut s.trn_search, t("trn.search"))));
             hint(ui, p, t("trn.proofread_hint"));
             ui.label(RichText::new(t("trn.context")).font(ui_font(12.5)).color(p.text2));
-            ui.add(egui::TextEdit::multiline(&mut s.trn_context).hint_text(t("trn.context_hint")).desired_rows(3).desired_width(ui.available_width()));
+            ui.add(egui::TextEdit::multiline(&mut s.trn_context).margin(egui::Margin::symmetric(8, 6)).hint_text(t("trn.context_hint")).desired_rows(3).desired_width(ui.available_width()));
             ui.add_space(4.0);
-            row(ui, p, "", |ui| ui.checkbox(&mut s.trn_summary_short, t("trn.sum_short_opt")));
-            row(ui, p, "", |ui| ui.checkbox(&mut s.trn_summary_detailed, t("trn.sum_detailed_opt")));
+            row(ui, p, "", |ui| switch(ui, &mut s.trn_summary_short, t("trn.sum_short_opt")));
+            row(ui, p, "", |ui| switch(ui, &mut s.trn_summary_detailed, t("trn.sum_detailed_opt")));
             let sl = [("uk", "UK".to_string()), ("en", "EN".to_string()), ("auto", t("trn.as_recording").to_string())];
             row(ui, p, t("trn.sum_lang"), |ui| segmented(ui, p, &mut s.trn_summary_lang, &sl, None));
             let pdf = [("auto", t("trn.pdf_auto").to_string()), ("latex", "LaTeX".to_string()), ("browser", "Edge".to_string()), ("none", t("trn.pdf_none").to_string())];
@@ -131,7 +131,7 @@ impl App {
             row(ui, p, t("trn.thinking"), |ui| segmented(ui, p, &mut s.trn_thinking, &th, None));
             hint(ui, p, t("trn.model_hint"));
             if s.trn_source != "dialogue" {
-                row(ui, p, "", |ui| ui.checkbox(&mut s.trn_keep_audio, t("trn.keep_audio")));
+                row(ui, p, "", |ui| switch(ui, &mut s.trn_keep_audio, t("trn.keep_audio")));
             }
             ui.add_space(8.0);
         }
@@ -142,7 +142,7 @@ impl App {
             return;
         }
         ui.add_space(6.0);
-        row(ui, p, "", |ui| ui.checkbox(&mut s.trn_translate, t("trn.translate")));
+        row(ui, p, "", |ui| switch(ui, &mut s.trn_translate, t("trn.translate")));
         let media = s.trn_source != "dialogue";
         row(ui, p, "", |ui| ui.add_enabled(media, egui::Checkbox::new(&mut s.trn_dub, t("trn.dub"))));
         if s.trn_dub {
@@ -160,17 +160,17 @@ impl App {
                 hint(ui, p, t("vt.local_llm_hint"));
             } else {
                 row(ui, p, t("vt.translate_model"), |ui| model_combo(ui, p, "vt-tr", &mut s.trn_translate_model, "text"));
-                row(ui, p, "", |ui| ui.checkbox(&mut s.trn_review, t("trn.review")));
+                row(ui, p, "", |ui| switch(ui, &mut s.trn_review, t("trn.review")));
                 hint(ui, p, t("trn.translate_hint"));
             }
             ui.add_space(4.0);
-            row(ui, p, "", |ui| ui.checkbox(&mut s.trn_auto_glossary, t("vt.auto_glossary")));
+            row(ui, p, "", |ui| switch(ui, &mut s.trn_auto_glossary, t("vt.auto_glossary")));
             if s.trn_auto_glossary {
                 row(ui, p, t("vt.gloss_model"), |ui| {
                     model_combo(ui, p, "vt-gloss", &mut s.trn_gloss_model, "text");
                 });
-                row(ui, p, "", |ui| ui.checkbox(&mut s.trn_gloss_search, t("vt.gloss_search")));
-                row(ui, p, "", |ui| ui.checkbox(&mut s.trn_gloss_pause, t("vt.gloss_pause")));
+                row(ui, p, "", |ui| switch(ui, &mut s.trn_gloss_search, t("vt.gloss_search")));
+                row(ui, p, "", |ui| switch(ui, &mut s.trn_gloss_pause, t("vt.gloss_pause")));
                 hint(ui, p, t("vt.auto_glossary_hint"));
             }
         }
@@ -198,18 +198,18 @@ impl App {
                     }
                 });
             });
-            row(ui, p, t("trn.speaker_voices"), |ui| ui.add(egui::TextEdit::singleline(&mut s.trn_speaker_voices).desired_width(ui.available_width())));
+            row(ui, p, t("trn.speaker_voices"), |ui| ui.add(egui::TextEdit::singleline(&mut s.trn_speaker_voices).margin(egui::Margin::symmetric(8, 5)).desired_width(ui.available_width())));
             hint(ui, p, t("trn.speaker_voices_hint"));
             row(ui, p, "", |ui| ui.add_enabled(s.trn_diarization, egui::Checkbox::new(&mut s.trn_voice_design, t("vt.voice_design"))));
             hint(ui, p, t("vt.voice_design_hint"));
-            row(ui, p, t("trn.style"), |ui| ui.add(egui::TextEdit::singleline(&mut s.trn_tts_style).desired_width(ui.available_width())));
+            row(ui, p, t("trn.style"), |ui| ui.add(egui::TextEdit::singleline(&mut s.trn_tts_style).margin(egui::Margin::symmetric(8, 5)).desired_width(ui.available_width())));
         }
         if s.trn_dub && media {
             if s.trn_tts_engine != "live" {
-                row(ui, p, t("trn.max_speed"), |ui| ui.add(egui::Slider::new(&mut s.trn_max_speed, 1.0..=1.6).step_by(0.05).suffix("×")));
+                row(ui, p, t("trn.max_speed"), |ui| slim(ui, egui::Slider::new(&mut s.trn_max_speed, 1.0..=1.6).step_by(0.05).suffix("×")));
             }
             if s.trn_tts_engine == "gemini" {
-                row(ui, p, "", |ui| ui.checkbox(&mut s.trn_tts_group, t("trn.tts_group")).on_hover_text(t("trn.tts_group_tip")));
+                row(ui, p, "", |ui| switch(ui, &mut s.trn_tts_group, t("trn.tts_group")).on_hover_text(t("trn.tts_group_tip")));
             }
             row(ui, p, "", |ui| ui.add_enabled(crate::stems::AVAILABLE, egui::Checkbox::new(&mut s.trn_bg_separate, t("trn.bg_separate"))));
             if !crate::stems::AVAILABLE {
@@ -218,9 +218,9 @@ impl App {
                 hint(ui, p, t("trn.bg_separate_hint"));
             }
             if !(s.trn_bg_separate && crate::stems::AVAILABLE) {
-                row(ui, p, t("trn.bg"), |ui| ui.add(egui::Slider::new(&mut s.trn_bg_volume, 0.0..=0.5).step_by(0.01).custom_formatter(|v, _| format!("{:.0}%", v * 100.0))));
+                row(ui, p, t("trn.bg"), |ui| slim(ui, egui::Slider::new(&mut s.trn_bg_volume, 0.0..=0.5).step_by(0.01).custom_formatter(|v, _| format!("{:.0}%", v * 100.0))));
             }
-            row(ui, p, "", |ui| ui.checkbox(&mut s.trn_keep_original, t("trn.keep_original")));
+            row(ui, p, "", |ui| switch(ui, &mut s.trn_keep_original, t("trn.keep_original")));
             hint(ui, p, t("trn.dub_hint"));
         }
         ui.add_space(8.0);
@@ -292,7 +292,7 @@ impl App {
             self.trn_workflow(ui, p, &crate::vtx::plan(&spec), &format!("{} · {}", t("wf.planned"), label), false);
             ui.add_space(4.0);
         }
-        row(ui, p, "", |ui| ui.checkbox(&mut s.trn_resume, t("vt.resume")));
+        row(ui, p, "", |ui| switch(ui, &mut s.trn_resume, t("vt.resume")));
         if s.trn_resume {
             if let Ok(spec) = self.trn_spec(s) {
                 if let Some(k) = crate::transcribe::source_key(&spec.source) {
@@ -307,9 +307,9 @@ impl App {
                 }
             }
         }
-        row(ui, p, "", |ui| ui.checkbox(&mut s.trn_auto_mode, t("vt.auto_mode")));
+        row(ui, p, "", |ui| switch(ui, &mut s.trn_auto_mode, t("vt.auto_mode")));
         hint(ui, p, t("vt.auto_mode_hint"));
-        row(ui, p, t("vt.cost_limit"), |ui| ui.add(egui::Slider::new(&mut s.trn_cost_limit, 0.0..=20.0).step_by(0.5)
+        row(ui, p, t("vt.cost_limit"), |ui| slim(ui, egui::Slider::new(&mut s.trn_cost_limit, 0.0..=20.0).step_by(0.5)
             .custom_formatter(|v, _| if v == 0.0 { t("vt.no_limit").to_string() } else { format!("USD {v:.1}") })));
         hint(ui, p, t("vt.cost_limit_hint"));
         hint(ui, p, t("vt.price_note"));
@@ -399,11 +399,11 @@ impl App {
 
     /// Адреса й модель локального OpenAI-сумісного сервера з перевіркою з'єднання.
     fn local_server(&mut self, ui: &mut egui::Ui, p: &Pal, kind: &str, url: &mut String, model: &mut String, voice: Option<&mut String>) {
-        row(ui, p, t("vt.server"), |ui| ui.add(egui::TextEdit::singleline(url).desired_width(ui.available_width()).font(mono(12.0))));
-        row(ui, p, t("vt.model"), |ui| ui.add(egui::TextEdit::singleline(model).desired_width(ui.available_width()).font(mono(12.0))));
+        row(ui, p, t("vt.server"), |ui| ui.add(egui::TextEdit::singleline(url).margin(egui::Margin::symmetric(8, 5)).desired_width(ui.available_width()).font(mono(12.0))));
+        row(ui, p, t("vt.model"), |ui| ui.add(egui::TextEdit::singleline(model).margin(egui::Margin::symmetric(8, 5)).desired_width(ui.available_width()).font(mono(12.0))));
         let has_voice = voice.is_some();
         if let Some(v) = voice {
-            row(ui, p, t("trn.voice"), |ui| ui.add(egui::TextEdit::singleline(v).hint_text(t("vt.voice_auto")).desired_width(ui.available_width()).font(mono(12.0))));
+            row(ui, p, t("trn.voice"), |ui| ui.add(egui::TextEdit::singleline(v).margin(egui::Margin::symmetric(8, 5)).hint_text(t("vt.voice_auto")).desired_width(ui.available_width()).font(mono(12.0))));
         }
         if crate::vtx::insecure_remote(url) {
             ui.label(RichText::new(t("vt.insecure")).font(ui_font(11.5)).color(p.warn));
@@ -590,14 +590,12 @@ impl App {
             }
             // рядок заголовка
             let hr = Rect::from_min_size(panel.min, vec2(outer_w, head - 6.0));
-            pp.rect_filled(hr, 0.0, if p.dark { Color32::from_rgb(22, 27, 36) } else { Color32::from_rgb(222, 227, 235) });
+            pp.rect_filled(hr, 0.0, p.raised);
             pp.line_segment([pos2(panel.left(), hr.bottom()), pos2(panel.right(), hr.bottom())], Stroke::new(1.0_f32, p.divider));
-            pp.text(pos2(panel.left() + pad, hr.center().y), egui::Align2::LEFT_CENTER, format!("> {}", title.to_uppercase()), pixel(8.0), p.text2);
+            pp.text(pos2(panel.left() + pad, hr.center().y), egui::Align2::LEFT_CENTER, title.to_string(), semibold(12.5), p.text);
             let done = steps.iter().filter(|s| s.state == StepState::Done).count();
-            pp.text(pos2(panel.right() - pad, hr.center().y), egui::Align2::RIGHT_CENTER, format!("{done:02}/{:02}", steps.len()), pixel(8.0), p.text3);
-            for (i, c) in [p.err, p.warn, p.accent].iter().enumerate() {
-                let x = panel.right() - pad - 70.0 + i as f32 * 9.0;
-                pp.rect_filled(Rect::from_min_size(pos2(x, hr.center().y - 2.5), vec2(5.0, 5.0)), 0.0, c.gamma_multiply(0.7));
+            pp.text(pos2(panel.right() - pad, hr.center().y), egui::Align2::RIGHT_CENTER, format!("{done}/{}", steps.len()), mono(11.5), p.text3);
+            for _ in 0..0 {
             }
             pp.rect_stroke(panel, 0.0, Stroke::new(1.0_f32, p.divider), egui::StrokeKind::Inside);
         }
@@ -734,20 +732,20 @@ impl App {
             let x = r.left() + 8.0;
             let mut y = r.top() + 8.0;
             let num = format!("{:02}", i + 1);
-            let g = painter.layout_no_wrap(num, pixel(8.0), p.text3);
+            let g = painter.layout_no_wrap(num, semibold(12.0), p.text3);
             let nw = g.size().x;
             painter.galley(pos2(x, y), g, p.text3);
             let tag_col = if st.state == StepState::Waiting && !blink { p.text3 } else { col };
-            let tag_g = painter.layout_no_wrap(format!("[{tag}]"), pixel(8.0), tag_col);
+            let tag_g = painter.layout_no_wrap(tag.to_string(), ui_font(11.0), tag_col);
             let tw = tag_g.size().x;
             painter.galley(pos2(r.right() - 8.0 - tw, r.bottom() - 16.0), tag_g, tag_col);
             let title_col = if matches!(st.state, StepState::Pending | StepState::Skipped) { p.text2 } else { p.text };
             let max_title = (r.width() - 16.0 - nw - 8.0 - 10.0).max(20.0);
-            let mut title = t(&format!("wf.{}", st.id)).to_uppercase();
-            let mut g = painter.layout_no_wrap(title.clone(), pixel(8.0), title_col);
+            let mut title = t(&format!("wf.{}", st.id)).to_string();
+            let mut g = painter.layout_no_wrap(title.clone(), semibold(12.0), title_col);
             while g.size().x > max_title && title.chars().count() > 3 {
                 title = title.chars().take(title.chars().count() - 2).collect::<String>() + ".";
-                g = painter.layout_no_wrap(title.clone(), pixel(8.0), title_col);
+                g = painter.layout_no_wrap(title.clone(), semibold(12.0), title_col);
             }
             let title_w = g.size().x;
             painter.galley(pos2(x + nw + 8.0, y), g, title_col);
@@ -785,7 +783,7 @@ impl App {
                 if !st.note.is_empty() {
                     painter.text(pos2(tx, y), egui::Align2::LEFT_TOP, fit(&st.note, mono(10.5), note_w - 6.0), mono(10.5), col);
                 } else if st.progress > 0.0 {
-                    painter.text(pos2(tx - 2.0, y + 1.0), egui::Align2::LEFT_TOP, format!("{:.0}%", st.progress * 100.0), pixel(8.0), col);
+                    painter.text(pos2(tx - 2.0, y + 1.0), egui::Align2::LEFT_TOP, format!("{:.0}%", st.progress * 100.0), semibold(12.0), col);
                 }
             } else {
                 let note = if st.state == StepState::Skipped { t("wf.skipped").to_string() } else { st.note.clone() };
@@ -830,7 +828,7 @@ impl App {
         }
         ui.add_space(6.0);
         row(ui, p, t("trn.gloss_file"), |ui| {
-            ui.add(egui::TextEdit::singleline(&mut s.trn_glossary_file).desired_width(ui.available_width() - 150.0));
+            ui.add(egui::TextEdit::singleline(&mut s.trn_glossary_file).margin(egui::Margin::symmetric(8, 5)).desired_width(ui.available_width() - 150.0));
             if button(ui, p, None, t("btn.choose"), 0, 0.0, 26.0).clicked() {
                 if let Some(f) = rfd::FileDialog::new().add_filter("txt, csv, tsv", &["txt", "csv", "tsv"]).pick_file() {
                     s.trn_glossary_file = f.display().to_string();
@@ -843,10 +841,10 @@ impl App {
         hint(ui, p, t("trn.gloss_hint"));
         ui.add_space(4.0);
         ui.label(RichText::new(t("trn.gloss_topic")).font(ui_font(12.5)).color(p.text2));
-        ui.add(egui::TextEdit::multiline(&mut s.trn_gloss_topic).hint_text(t("trn.gloss_topic_hint")).desired_rows(2).desired_width(ui.available_width()));
+        ui.add(egui::TextEdit::multiline(&mut s.trn_gloss_topic).margin(egui::Margin::symmetric(8, 6)).hint_text(t("trn.gloss_topic_hint")).desired_rows(2).desired_width(ui.available_width()));
         let transcript = self.trn_job.state.lock().unwrap().folder.clone().map(|f| f.join("transcript.txt")).filter(|f| f.is_file());
         if transcript.is_some() {
-            row(ui, p, "", |ui| ui.checkbox(&mut self.gloss_from_text, t("trn.gloss_from_text")));
+            row(ui, p, "", |ui| switch(ui, &mut self.gloss_from_text, t("trn.gloss_from_text")));
         }
         let busy = self.tool_busy.load(Ordering::Relaxed);
         if ui.add_enabled(!busy && !s.trn_gloss_topic.trim().is_empty(), egui::Button::new(t("trn.gloss_make"))).clicked() {
@@ -1182,7 +1180,7 @@ impl App {
             ui.add_space(6.0);
             egui::ScrollArea::vertical().id_salt("trn-preview").max_height(260.0).show(ui, |ui| {
                 let mut txt = st.preview.clone();
-                ui.add(egui::TextEdit::multiline(&mut txt).font(ui_font(12.0)).interactive(false).desired_width(ui.available_width()));
+                ui.add(egui::TextEdit::multiline(&mut txt).margin(egui::Margin::symmetric(8, 6)).font(ui_font(12.0)).interactive(false).desired_width(ui.available_width()));
             });
         }
     }
@@ -1274,9 +1272,9 @@ impl App {
                 "whisper" => t("meet.live_whisper_hint"),
                 _ => t("meet.live_off_hint"),
             });
-            row(ui, p, "", |ui| ui.checkbox(&mut s.meet_auto, t("meet.auto")));
+            row(ui, p, "", |ui| switch(ui, &mut s.meet_auto, t("meet.auto")));
             if s.meet_auto && s.meet_live != "off" {
-                row(ui, p, "", |ui| ui.checkbox(&mut s.meet_retranscribe, t("meet.retranscribe")));
+                row(ui, p, "", |ui| switch(ui, &mut s.meet_retranscribe, t("meet.retranscribe")));
             }
         });
         ui.add_space(4.0);
@@ -1519,7 +1517,7 @@ pub(super) fn model_combo(ui: &mut egui::Ui, p: &Pal, id: &str, value: &mut Stri
     let shown = if note.is_some() { format!("{value} ⚠") } else { value.clone() };
     egui::ComboBox::from_id_salt(id).width(210.0).selected_text(shown).show_ui(ui, |ui| {
         ui.set_min_width(300.0);
-        ui.add(egui::TextEdit::singleline(value).hint_text(t("cat.custom")).font(mono(12.0)).desired_width(280.0));
+        ui.add(egui::TextEdit::singleline(value).margin(egui::Margin::symmetric(8, 5)).hint_text(t("cat.custom")).font(mono(12.0)).desired_width(280.0));
         ui.separator();
         for c in &list {
             let price = match crate::catalog::price(&c.id) {
@@ -1550,7 +1548,7 @@ impl App {
         row(ui, p, t("wf.proofread"), |ui| model_combo(ui, p, "m-proof", &mut s.trn_proof_model, "text"));
         if s.trn_translate_engine == "local" {
             row(ui, p, t("wf.translate"), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut s.local_llm_model).desired_width(150.0).font(mono(12.0)));
+                ui.add(egui::TextEdit::singleline(&mut s.local_llm_model).margin(egui::Margin::symmetric(8, 5)).desired_width(150.0).font(mono(12.0)));
                 egui::ComboBox::from_id_salt("m-llm").width(40.0).selected_text("").show_ui(ui, |ui| {
                     for m in crate::catalog::local_models().llm {
                         ui.selectable_value(&mut s.local_llm_model, m.clone(), m);
@@ -1584,7 +1582,7 @@ impl App {
                     ]))
                 });
             }
-            ui.checkbox(&mut s.models_auto_refresh, t("cat.auto"));
+            switch(ui, &mut s.models_auto_refresh, t("cat.auto"));
         });
         let msg = self.tool_msg.lock().unwrap().clone();
         if !msg.is_empty() {

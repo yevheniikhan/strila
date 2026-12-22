@@ -70,46 +70,37 @@ impl App {
         let running = !self.sh.active_job().is_empty();
         let s = self.sh.settings.lock().unwrap().clone();
         ui.spacing_mut().item_spacing.y = 2.0;
-        ui.add_space(14.0);
+        ui.add_space(16.0);
         ui.horizontal(|ui| {
             ui.add_space(8.0);
-            let (r, _) = ui.allocate_exact_size(Vec2::new(20.0, 20.0), Sense::hover());
-            paint_logo(ui.painter(), r, if p.dark { p.text } else { Color32::BLACK });
-            ui.label(RichText::new(crate::config::APP_NAME).font(semibold(15.0)).color(p.text)).on_hover_text(crate::config::APP_FULL_NAME);
-            ui.label(RichText::new(crate::config::version_label()).font(ui_font(11.0)).color(p.text3));
+            let (r, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), Sense::hover());
+            paint_logo(ui.painter(), r, p.text);
+            ui.label(RichText::new(crate::config::APP_NAME).font(strong(13.5)).color(p.text)).on_hover_text(crate::config::APP_FULL_NAME);
+            ui.label(RichText::new(crate::config::version_label()).font(ui_font(11.5)).color(p.text3));
         });
-        ui.add_space(12.0);
-        // пошук і команди
-        {
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
-            let painter = ui.painter();
-            painter.rect_filled(rect, R, if resp.hovered() { p.hover } else { p.raised });
-            painter.rect_stroke(rect, R, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
-            paint_icon(painter, Rect::from_center_size(Pos2::new(rect.left() + 18.0, rect.center().y), Vec2::splat(15.0)), Icon::Search, p.text2);
-            painter.text(Pos2::new(rect.left() + 34.0, rect.center().y), egui::Align2::LEFT_CENTER, t("nav.search"), ui_font(13.0), p.text2);
-            painter.text(Pos2::new(rect.right() - 10.0, rect.center().y), egui::Align2::RIGHT_CENTER, "Ctrl K", mono(11.0), p.text3);
-            if resp.clicked() { self.open_palette(); }
-        }
-        ui.add_space(8.0);
-        // старт / стоп вибраного режиму
+        ui.add_space(14.0);
+        // пошук і команди: рядок як пункт меню, без рамки
+        if nav_item(ui, p, Icon::Search, t("nav.search"), "Ctrl K", false).clicked() { self.open_palette(); }
+        ui.add_space(6.0);
+        // старт / стоп вибраного режиму: сіра кнопка з рамкою, колір лише в крапці запису
         {
             let job = self.sh.active_job();
             let mode_key = match job { "" => s.live_mode.clone(), "translate" if s.parallel_reverse => "duplex".into(), j => j.to_string() };
-            let start_label = format!("{} · {}", t("btn.start"), t(&format!("mode.{mode_key}")));
-            let (label, col) = if running { (t("nav.stop_live"), p.err) } else { (t("nav.start_live"), if p.dark { Color32::from_rgb(0xF1, 0xF3, 0xF6) } else { Color32::from_rgb(0x16, 0x18, 0x1D) }) };
-            let fg = if running || !p.dark { Color32::WHITE } else { Color32::from_rgb(0x16, 0x18, 0x1D) };
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
+            let label = if running { t("nav.stop_live").to_string() } else { format!("{} · {}", t("btn.start"), t(&format!("mode.{mode_key}"))) };
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
             let painter = ui.painter();
-            painter.rect_filled(rect, R + 2.0, if resp.hovered() { col.gamma_multiply(0.88) } else { col });
-            let dot = Pos2::new(rect.left() + 18.0, rect.center().y);
+            painter.rect(rect, R, if resp.hovered() { p.hover } else { p.raised }, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
+            let dot = Pos2::new(rect.left() + 15.0, rect.center().y);
             if running {
-                painter.rect_filled(Rect::from_center_size(dot, Vec2::splat(9.0)), 2.0, fg);
+                painter.rect_filled(Rect::from_center_size(dot, Vec2::splat(8.0)), 2.0, p.err);
             } else {
-                painter.circle_filled(dot, 4.5, Color32::from_rgb(0xF0, 0x5A, 0x5A));
+                painter.circle_filled(dot, 4.0, p.err);
             }
-            painter.text(Pos2::new(rect.left() + 32.0, rect.center().y), egui::Align2::LEFT_CENTER,
-                         if running { label.to_string() } else { start_label.clone() }, semibold(14.0), fg);
-            painter.text(Pos2::new(rect.right() - 12.0, rect.center().y), egui::Align2::RIGHT_CENTER, "F9", mono(11.0), fg.gamma_multiply(0.7));
+            let mut job_l = egui::text::LayoutJob::simple_singleline(label, semibold(13.0), p.text);
+            job_l.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 60.0);
+            let g = painter.layout_job(job_l);
+            painter.galley(Pos2::new(rect.left() + 30.0, rect.center().y - g.size().y / 2.0), g, p.text);
+            painter.text(Pos2::new(rect.right() - 10.0, rect.center().y), egui::Align2::RIGHT_CENTER, "F9", ui_font(11.5), p.text3);
             if resp.on_hover_text(t(&format!("mode.{mode_key}_tip"))).clicked() {
                 self.save();
                 self.sh.toggle_selected();
@@ -117,7 +108,7 @@ impl App {
         }
         ui.add_space(10.0);
         let live_active = self.main_page.is_none();
-        let live_hint = if running { "●" } else { "" };
+        let live_hint = "";
         if nav_item(ui, p, Icon::Wave, t("nav.live"), live_hint, live_active).clicked() { self.go(None); }
         for (pg, icon, key) in MAIN_PAGES {
             if nav_item(ui, p, icon, t(key), "", self.main_page == Some(pg)).clicked() { self.go(Some(pg)); }
@@ -127,7 +118,7 @@ impl App {
             if nav_item(ui, p, icon, t(key), "", self.insp == Some(pg)).clicked() { self.go(Some(pg)); }
         }
         // низ: картка локального голосу, перемикачі вигляду
-        let bottom_h = 132.0;
+        let bottom_h = 116.0;
         let free = ui.available_height() - bottom_h;
         if free > 0.0 { ui.add_space(free); }
         {
@@ -137,15 +128,16 @@ impl App {
                 None if crate::localtts::installed(&engine) => (tf("nav.lv_installed", &[&engine]), p.text2),
                 None => (t("nav.lv_off").to_string(), p.text3),
             };
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
+            // стан локального голосу: тихий рядок з крапкою, без картки
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
             let painter = ui.painter();
-            painter.rect_filled(rect, R + 2.0, if resp.hovered() { p.hover } else { p.raised });
-            painter.text(Pos2::new(rect.left() + 12.0, rect.top() + 18.0), egui::Align2::LEFT_CENTER, t("nav.local_voice"), semibold(12.5), p.text);
-            painter.circle_filled(Pos2::new(rect.left() + 15.0, rect.bottom() - 17.0), 3.5, col);
-            let mut job = egui::text::LayoutJob::simple_singleline(state, ui_font(11.5), p.text2);
-            job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 36.0);
+            if resp.hovered() { painter.rect_filled(rect, R, p.hover); }
+            painter.text(Pos2::new(rect.left() + 8.0, rect.top() + 14.0), egui::Align2::LEFT_CENTER, t("nav.local_voice"), semibold(12.5), p.text2);
+            painter.circle_filled(Pos2::new(rect.left() + 11.0, rect.bottom() - 13.0), 3.0, col);
+            let mut job = egui::text::LayoutJob::simple_singleline(state, ui_font(11.5), p.text3);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 30.0);
             let g = painter.layout_job(job);
-            painter.galley(Pos2::new(rect.left() + 24.0, rect.bottom() - 17.0 - g.size().y / 2.0), g, p.text2);
+            painter.galley(Pos2::new(rect.left() + 20.0, rect.bottom() - 13.0 - g.size().y / 2.0), g, p.text3);
             if resp.on_hover_text(t("nav.local_voice_tip")).clicked() { self.go(Some(Page::Transcribe)); }
         }
         ui.add_space(8.0);
@@ -192,8 +184,8 @@ impl App {
                 ui.vertical(|ui| {
                     ui.set_width((col - 56.0).max(280.0));
                     ui.add_space(22.0);
-                    ui.label(RichText::new(title).font(semibold(22.0)).color(p.text));
-                    ui.add_space(12.0);
+                    ui.label(RichText::new(title).font(strong(20.0)).color(p.text));
+                    ui.add_space(6.0);
                     match page {
                         Page::Transcribe => self.page_transcribe(ui, p),
                         Page::Duplex => self.page_duplex(ui, p),
@@ -307,8 +299,9 @@ impl App {
         let screen = ctx.screen_rect();
         let width = 600.0_f32.min(screen.width() - 40.0);
         let modal = egui::Modal::new(egui::Id::new("cmd_palette"))
-            .frame(egui::Frame::new().fill(p.panel).corner_radius(14).stroke(Stroke::new(1.0_f32, p.border))
-                .inner_margin(Margin::same(8)).shadow(egui::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(120) }))
+            .backdrop_color(Color32::from_black_alpha(if p.dark { 110 } else { 40 }))
+            .frame(egui::Frame::new().fill(if p.dark { Color32::from_rgb(0x16, 0x17, 0x1A) } else { p.panel }).corner_radius(10).stroke(Stroke::new(1.0_f32, p.border))
+                .inner_margin(Margin::same(6)).shadow(egui::Shadow { offset: [0, 16], blur: 40, spread: 0, color: Color32::from_black_alpha(if p.dark { 150 } else { 40 }) }))
             .area(egui::Modal::default_area(egui::Id::new("cmd_palette_area"))
                 .anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, (screen.height() * 0.14).max(40.0))))
             .show(ctx, |ui| {
@@ -316,8 +309,8 @@ impl App {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::new(30.0, 36.0), Sense::hover());
                     paint_icon(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(16.0)), Icon::Search, p.text3);
-                    let te = egui::TextEdit::singleline(&mut self.palette.query).frame(false).hint_text(t("cmd.hint"))
-                        .font(ui_font(16.0)).desired_width(f32::INFINITY);
+                    let te = egui::TextEdit::singleline(&mut self.palette.query).margin(egui::Margin::symmetric(8, 5)).frame(false).hint_text(t("cmd.hint"))
+                        .font(ui_font(15.0)).desired_width(f32::INFINITY);
                     let r = ui.add(te);
                     if self.palette.focus { r.request_focus(); self.palette.focus = false; }
                     if r.changed() { self.palette.sel = 0; }
@@ -330,16 +323,31 @@ impl App {
                         ui.label(RichText::new(t("cmd.none")).color(p.text3));
                         ui.add_space(10.0);
                     }
+                    let mut last_kind = "";
                     for (i, (k, name, key, c)) in list.iter().enumerate() {
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
+                        // групи, як у меню команд Linear: підпис групи над першим рядком
+                        if *k != last_kind {
+                            last_kind = k;
+                            ui.add_space(if i == 0 { 2.0 } else { 6.0 });
+                            ui.horizontal(|ui| { ui.add_space(10.0); ui.label(RichText::new(t(k)).font(semibold(11.5)).color(p.text3)); });
+                        }
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
                         let sel = i == self.palette.sel;
                         if resp.hovered() && ui.input(|inp| inp.pointer.delta().length_sq() > 0.0) { self.palette.sel = i; }
                         let painter = ui.painter();
-                        if sel { painter.rect_filled(rect, R, p.accent_dim); }
-                        painter.text(Pos2::new(rect.left() + 12.0, rect.center().y), egui::Align2::LEFT_CENTER, t(k).to_uppercase(), semibold(10.5), p.text3);
-                        painter.text(Pos2::new(rect.left() + 96.0, rect.center().y), egui::Align2::LEFT_CENTER, name, ui_font(14.0), p.text);
+                        if sel { painter.rect_filled(rect, R, p.hover); }
+                        painter.text(Pos2::new(rect.left() + 10.0, rect.center().y), egui::Align2::LEFT_CENTER, name, ui_font(13.5), if sel { p.text } else { p.text2 });
                         if !key.is_empty() {
-                            painter.text(Pos2::new(rect.right() - 12.0, rect.center().y), egui::Align2::RIGHT_CENTER, *key, mono(11.5), p.text3);
+                            // клавіші окремими «кнопками»
+                            let mut x = rect.right() - 8.0;
+                            for part in key.split([' ', '+']).filter(|x| !x.is_empty()).rev() {
+                                let g = painter.layout_no_wrap(part.to_string(), ui_font(11.0), p.text2);
+                                let w = (g.size().x + 10.0).max(20.0);
+                                let kr = Rect::from_min_size(Pos2::new(x - w, rect.center().y - 10.0), Vec2::new(w, 20.0));
+                                painter.rect(kr, 4.0, p.raised, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
+                                painter.galley(Pos2::new(kr.center().x - g.size().x / 2.0, kr.center().y - g.size().y / 2.0), g, p.text2);
+                                x -= w + 4.0;
+                            }
                         }
                         if sel && (up || down) { resp.scroll_to_me(None); }
                         if resp.clicked() { run = Some(*c); }

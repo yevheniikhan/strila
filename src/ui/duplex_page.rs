@@ -135,17 +135,17 @@ impl App {
                     _ => t("dx.role_assistant_hint"),
                 });
                 row(ui, p, if s.dx_role == "custom" { t("dx.instruction") } else { t("dx.instruction_extra") }, |ui| {
-                    ui.add(egui::TextEdit::multiline(&mut s.dx_instruction).desired_rows(3).desired_width(ui.available_width()));
+                    ui.add(egui::TextEdit::multiline(&mut s.dx_instruction).margin(egui::Margin::symmetric(8, 6)).desired_rows(3).desired_width(ui.available_width()));
                 });
-                row(ui, p, "", |ui| ui.checkbox(&mut s.dx_use_profile, t("dx.use_profile")));
+                row(ui, p, "", |ui| switch(ui, &mut s.dx_use_profile, t("dx.use_profile")));
                 ui.add_space(4.0);
                 row(ui, p, t("dx.model"), |ui| super::transcribe_page::model_combo(ui, p, "dx-model", &mut s.dx_model, "live_duplex"));
-                row(ui, p, t("trn.voice"), |ui| ui.add(egui::TextEdit::singleline(&mut s.dx_voice).hint_text(duplex::DEFAULT_VOICE).desired_width(160.0)));
+                row(ui, p, t("trn.voice"), |ui| ui.add(egui::TextEdit::singleline(&mut s.dx_voice).margin(egui::Margin::symmetric(8, 5)).hint_text(duplex::DEFAULT_VOICE).desired_width(160.0)));
                 hint(ui, p, t("dx.voice_hint"));
                 row(ui, p, t("dx.language"), |ui| {
                     let shown = LANGS.iter().find(|(c, _)| *c == s.dx_language).map(|(c, n)| format!("{n} ({c})")).unwrap_or_else(|| s.dx_language.clone());
                     egui::ComboBox::from_id_salt("dx-lang").width(200.0).selected_text(shown).show_ui(ui, |ui| {
-                        ui.add(egui::TextEdit::singleline(&mut s.dx_language).hint_text("BCP-47").desired_width(180.0));
+                        ui.add(egui::TextEdit::singleline(&mut s.dx_language).margin(egui::Margin::symmetric(8, 5)).hint_text("BCP-47").desired_width(180.0));
                         for (c, n) in LANGS {
                             ui.selectable_value(&mut s.dx_language, c.to_string(), format!("{n} ({c})"));
                         }
@@ -161,7 +161,7 @@ impl App {
                 row(ui, p, t("dx.backchannel"), |ui| segmented(ui, p, &mut s.dx_backchannel, &lh, None));
                 row(ui, p, t("dx.interruption"), |ui| segmented(ui, p, &mut s.dx_interruption, &lh, None));
                 hint(ui, p, t("dx.soft_hint"));
-                row(ui, p, "", |ui| ui.checkbox(&mut s.dx_search, t("dx.search")));
+                row(ui, p, "", |ui| switch(ui, &mut s.dx_search, t("dx.search")));
                 ui.add_space(4.0);
                 let ins = crate::audio::list_input_devices();
                 let outs = crate::audio::list_output_devices();
@@ -179,7 +179,7 @@ impl App {
                             for d in &outs { ui.selectable_value(&mut s.dx_output, d.clone(), d); }
                         });
                 });
-                row(ui, p, t("dx.volume"), |ui| ui.add(egui::Slider::new(&mut s.dx_volume, 0.0..=2.0).fixed_decimals(2)));
+                row(ui, p, t("dx.volume"), |ui| slim(ui, egui::Slider::new(&mut s.dx_volume, 0.0..=2.0).fixed_decimals(2)));
                 hint(ui, p, t("dx.devices_hint"));
                 ui.add_space(8.0);
             }

@@ -245,7 +245,7 @@ pub fn compose_body(ui: &mut egui::Ui, ctx: &egui::Context, p: &Pal, sh: &Arc<Sh
     let focused = ui.memory(|m| m.has_focus(id));
     let enter = focused && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
     let listen_key = focused && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
-    let r = ui.add(egui::TextEdit::multiline(&mut text).id(id).hint_text(t("spk.float_ph")).desired_rows(2)
+    let r = ui.add(egui::TextEdit::multiline(&mut text).margin(egui::Margin::symmetric(8, 6)).id(id).hint_text(t("spk.float_ph")).desired_rows(2)
         .desired_width(f32::INFINITY).font(egui::FontId::proportional(15.0)));
     let focus_key = egui::Id::new("spk-focus-once");
     if ctx.cumulative_pass_nr() < 2 || ctx.data_mut(|d| d.remove_temp::<bool>(focus_key)).unwrap_or(false) { r.request_focus(); }
@@ -318,13 +318,14 @@ pub fn compose_body(ui: &mut egui::Ui, ctx: &egui::Context, p: &Pal, sh: &Arc<Sh
 
 /// Перемикач-«чіп» з іконкою й підписом (у картці «Написати й озвучити» в пігулці).
 fn chip(ui: &mut egui::Ui, p: &Pal, icon: Icon, label: &str, on: bool) -> egui::Response {
-    let g = ui.painter().layout_no_wrap(label.to_string(), ui_font(12.0), p.text);
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 34.0, 28.0), Sense::click());
+    let g = ui.painter().layout_no_wrap(label.to_string(), semibold(12.0), p.text);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 32.0, 26.0), Sense::click());
     let painter = ui.painter();
-    let bg = if on { p.accent_dim } else if resp.hovered() { p.hover } else { p.raised };
-    painter.rect_filled(rect, 14.0, bg);
-    if on { painter.rect_stroke(rect, 14.0, Stroke::new(1.0_f32, p.accent.gamma_multiply(0.6)), egui::StrokeKind::Inside); }
-    let fg = if on { egui::Color32::WHITE } else { p.text2 };
+    // вибраний чіп: світліший сірий з рамкою, як вкладки Linear; невибраний лише текстом
+    let bg = if on { if p.dark { egui::Color32::from_rgb(0x24, 0x25, 0x2A) } else { egui::Color32::WHITE } } else if resp.hovered() { p.hover } else { egui::Color32::TRANSPARENT };
+    painter.rect_filled(rect, 6.0, bg);
+    if on { painter.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside); }
+    let fg = if on { p.text } else { p.text2 };
     paint_icon(painter, Rect::from_center_size(Pos2::new(rect.left() + 15.0, rect.center().y), Vec2::splat(13.0)), icon, fg);
     painter.galley_with_override_text_color(Pos2::new(rect.left() + 26.0, rect.center().y - g.size().y / 2.0), g, fg);
     resp
@@ -356,13 +357,13 @@ pub fn compose_compact(ui: &mut egui::Ui, ctx: &egui::Context, p: &Pal, sh: &Arc
     let mut go: Option<(String, bool)> = None;
     if enter { go = Some((text.trim().to_string(), false)); }
     if listen_key { go = Some((text.trim().to_string(), true)); }
-    let box_fr = egui::Frame::new().fill(p.surface).corner_radius(12)
-        .stroke(Stroke::new(1.0_f32, if focused { p.accent.gamma_multiply(0.8) } else { p.border }))
+    let box_fr = egui::Frame::new().fill(if p.dark { egui::Color32::from_rgb(0x0E, 0x0F, 0x11) } else { p.surface }).corner_radius(8)
+        .stroke(Stroke::new(1.0_f32, if focused { p.text3 } else { p.border }))
         .inner_margin(egui::Margin { left: 12, right: 8, top: 10, bottom: 8 });
     let mut edit_resp = None;
     box_fr.show(ui, |ui| {
         ui.set_width(w - 20.0);
-        let r = ui.add_sized([w - 20.0, 44.0], egui::TextEdit::multiline(&mut text).id(id).frame(false)
+        let r = ui.add_sized([w - 20.0, 44.0], egui::TextEdit::multiline(&mut text).margin(egui::Margin::symmetric(8, 6)).id(id).frame(false)
             .hint_text(t("spk.compact_ph")).desired_rows(2).font(egui::FontId::proportional(15.0)));
         let focus_key = egui::Id::new("spk-focus-once");
         if ctx.data_mut(|d| d.remove_temp::<bool>(focus_key)).unwrap_or(false) { r.request_focus(); }

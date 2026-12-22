@@ -102,41 +102,34 @@ pub fn install(ctx: &egui::Context) -> LoadedFonts {
         defs.families.insert(FontFamily::Name(bold_family(name).into()), bfam);
         names.push(name.to_string());
     }
-    // інтерфейс: Segoe UI (Windows) або DejaVu/Noto, далі символи й шрифти egui
-    let ui_font = ["Segoe UI", "Noto Sans", "DejaVu Sans", "Arial"].iter().find(|n| names.iter().any(|x| x == *n));
-    if let Some(n) = ui_font {
-        let mut prop = vec![format!("{n}:regular")];
-        prop.extend(symbols.iter().cloned());
-        prop.extend(default_prop.iter().cloned());
-        defs.families.insert(FontFamily::Proportional, prop);
-    } else if !symbols.is_empty() {
-        let mut prop = default_prop.clone();
-        prop.extend(symbols.iter().cloned());
-        defs.families.insert(FontFamily::Proportional, prop);
+    // інтерфейс: вбудований Inter (SIL OFL 1.1, з кирилицею) у трьох накресленнях, як у Linear:
+    // звичайний для тексту, Medium для підписів і активних пунктів, SemiBold для заголовків
+    for (k, bytes) in [("inter:regular", &include_bytes!("../../assets/fonts/Inter-Regular.ttf")[..]),
+                       ("inter:medium", &include_bytes!("../../assets/fonts/Inter-Medium.ttf")[..]),
+                       ("inter:semibold", &include_bytes!("../../assets/fonts/Inter-SemiBold.ttf")[..])] {
+        let mut fd = FontData::from_static(bytes);
+        // Inter сидить трохи високо в egui: зсув униз вирівнює текст і іконки по центру
+        fd.tweak.y_offset_factor = 0.02;
+        defs.font_data.insert(k.into(), Arc::new(fd));
     }
-    // власна «жирна» родина для інтерфейсу
-    let ui_bold = ui_font.map(|n| bold_family(n));
-    if let Some(b) = ui_bold.and_then(|b| defs.families.get(&FontFamily::Name(b.into())).cloned()) {
-        defs.families.insert(FontFamily::Name("ui-bold".into()), b);
-    } else {
-        let p = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-        defs.families.insert(FontFamily::Name("ui-bold".into()), p);
-    }
-    // напівжирний для заголовків: Segoe UI Semibold, інакше жирний
-    let semi = ["Segoe UI Semibold", "Segoe UI", "Noto Sans", "DejaVu Sans", "Arial"].iter()
-        .find_map(|n| {
-            let fam = if *n == "Segoe UI Semibold" { n.to_string() } else { bold_family(n) };
-            defs.families.get(&FontFamily::Name(fam.into())).cloned()
-        });
-    let semi = semi.unwrap_or_else(|| defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
-    defs.families.insert(FontFamily::Name("ui-semibold".into()), semi);
-    // моноширинний: Consolas, далі стандартний
-    if let Some(c) = read_font(&["consola.ttf", "DejaVuSansMono.ttf"]) {
-        defs.font_data.insert("mono:main".into(), Arc::new(FontData::from_owned(c)));
-        let mut m = vec!["mono:main".to_string()];
-        m.extend(defs.families.get(&FontFamily::Monospace).cloned().unwrap_or_default());
-        defs.families.insert(FontFamily::Monospace, m);
-    }
+    let fam = |main: &str| {
+        let mut v = vec![main.to_string()];
+        v.extend(symbols.iter().cloned());
+        v.extend(default_prop.iter().cloned());
+        v
+    };
+    defs.families.insert(FontFamily::Proportional, fam("inter:regular"));
+    defs.families.insert(FontFamily::Name("ui-semibold".into()), fam("inter:medium"));
+    defs.families.insert(FontFamily::Name("ui-bold".into()), fam("inter:semibold"));
+    defs.families.insert(FontFamily::Name("Inter".into()), fam("inter:regular"));
+    defs.families.insert(FontFamily::Name(bold_family("Inter").into()), fam("inter:semibold"));
+    names.insert(0, "Inter".to_string());
+    // моноширинний: JetBrains Mono (SIL OFL 1.1) для часу, клавіш і кодів
+    defs.font_data.insert("mono:main".into(), Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf"))));
+    let mut m = vec!["mono:main".to_string()];
+    m.extend(symbols.iter().cloned());
+    m.extend(defs.families.get(&FontFamily::Monospace).cloned().unwrap_or_default());
+    defs.families.insert(FontFamily::Monospace, m);
     // піксельний шрифт для схеми етапів (Press Start 2P, SIL OFL 1.1, кирилиця включно)
     defs.font_data.insert("pixel:main".into(), Arc::new(FontData::from_static(include_bytes!("../../assets/fonts/PressStart2P-Regular.ttf"))));
     let mut px = vec!["pixel:main".to_string()];
