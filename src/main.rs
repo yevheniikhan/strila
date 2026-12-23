@@ -24,6 +24,9 @@ fn main() -> eframe::Result<()> {
         .with_title(format!("{} · {} {} · {}", config::APP_NAME, config::APP_FULL_NAME, config::version_label(), config::build_id()))
         .with_inner_size([w, h])
         .with_min_inner_size([960.0, 640.0])
+        // прозорість задається для всіх вікон разом (одна конфігурація OpenGL на всі): без неї пігулка
+        // й субтитри малювалися б на чорному прямокутнику. Головне вікно все одно зафарбоване повністю.
+        .with_transparent(true)
         .with_icon(Arc::new(ui::app_icon()));
     if !native {
         // без системного заголовка: на macOS лишаються рідні кнопки вікна поверх бічної панелі,

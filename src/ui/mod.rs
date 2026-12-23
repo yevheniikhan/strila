@@ -7,6 +7,7 @@ mod duplex_page;
 mod pill;
 mod scenarios_page;
 mod glossary_page;
+mod hints_page;
 mod shell;
 mod speak_page;
 mod speak_widget;
@@ -73,15 +74,16 @@ pub(crate) fn lang_combo_opt(ui: &mut egui::Ui, id: &str, value: &mut String, ex
 const TRANSCRIPT_TAIL: usize = 300;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Page { Connection, Audio, Subtitles, Session, Dialogue, Transcribe, Duplex, Speak, Log, Scenarios, Glossaries }
+enum Page { Connection, Audio, Subtitles, Session, Dialogue, Transcribe, Duplex, Speak, Log, Scenarios, Glossaries, Hints }
 
 impl Page {
-    fn all() -> [(Page, Icon, &'static str); 11] {
+    fn all() -> [(Page, Icon, &'static str); 12] {
         [(Page::Connection, Icon::Key, "nav.connection"), (Page::Audio, Icon::Mic, "nav.audio"),
          (Page::Subtitles, Icon::Subtitles, "nav.subtitles"), (Page::Session, Icon::Clock, "nav.sessions"),
          (Page::Dialogue, Icon::Document, "nav.dialogue"), (Page::Transcribe, Icon::Tone, "nav.transcribe"),
          (Page::Duplex, Icon::Duplex, "nav.duplex"), (Page::Speak, Icon::Keyboard, "nav.speak"), (Page::Log, Icon::List, "nav.log"),
-         (Page::Scenarios, Icon::Flow, "nav.scenarios"), (Page::Glossaries, Icon::Book, "nav.glossaries")]
+         (Page::Scenarios, Icon::Flow, "nav.scenarios"), (Page::Glossaries, Icon::Book, "nav.glossaries"),
+         (Page::Hints, Icon::Search, "nav.hints")]
     }
 }
 
@@ -196,6 +198,7 @@ impl App {
             dx: Default::default(), dx_session: None,
         };
         app.key_session_prev = app.sh.settings.lock().unwrap().key_session_only;
+        hints_page::spawn(app.sh.clone());
         if app.sh.settings.lock().unwrap().models_auto_refresh && std::env::var("STRILA_DEMO").is_err() {
             crate::catalog::refresh_if_stale(app.sh.secrets.get(GEMINI_KEY));
         }
@@ -215,7 +218,7 @@ impl App {
         if let Ok(p) = std::env::var("STRILA_PAGE") {
             let pg = match p.as_str() {
                 "connection" => Some(Page::Connection), "audio" => Some(Page::Audio), "subtitles" => Some(Page::Subtitles),
-                "session" => Some(Page::Session), "dialogue" => Some(Page::Dialogue), "transcribe" => Some(Page::Transcribe), "scenarios" => Some(Page::Scenarios), "glossaries" => Some(Page::Glossaries), "duplex" => Some(Page::Duplex), "speak" => Some(Page::Speak),
+                "session" => Some(Page::Session), "dialogue" => Some(Page::Dialogue), "transcribe" => Some(Page::Transcribe), "scenarios" => Some(Page::Scenarios), "glossaries" => Some(Page::Glossaries), "hints" => Some(Page::Hints), "duplex" => Some(Page::Duplex), "speak" => Some(Page::Speak),
                 "log" => Some(Page::Log), _ => None,
             };
             self.insp = None;
@@ -898,6 +901,7 @@ impl App {
                         Page::Log => self.page_log(ui, p),
                         Page::Scenarios => self.page_scenarios(ui, p),
                         Page::Glossaries => self.page_glossaries(ui, p),
+                        Page::Hints => self.page_hints(ui, p),
                     }
                     if detail_footer(ui, p) {
                         let mut g = self.sh.settings.lock().unwrap();
@@ -2029,6 +2033,10 @@ impl eframe::App for App {
         }
         if pill_on {
             pill::show_pill(ctx, self.sh.clone(), dark);
+        }
+        let (hints_on, hints_win) = { let g = self.sh.settings.lock().unwrap(); (g.hints_enabled, g.hints_window) };
+        if hints_on && hints_win {
+            hints_page::show_window(ctx, self.sh.clone(), dark);
         }
         if self.sh.is_running() {
             ctx.request_repaint_after(Duration::from_millis(250));

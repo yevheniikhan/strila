@@ -62,6 +62,18 @@ pub struct Settings {
     pub ui_lang: String,
     /// системна рамка й заголовок вікна замість вбудованих кнопок (потрібен перезапуск)
     pub native_titlebar: bool,
+    /// розумні підказки: у фоні розбирати розмову, шукати контекст у Google і у файлах користувача
+    pub hints_enabled: bool,
+    /// показувати підказки окремим вікном поверх усіх
+    pub hints_window: bool,
+    pub hints_model: String,
+    /// як часто (с) аналізувати нові репліки
+    pub hints_interval: u32,
+    pub hints_search: bool,
+    /// файли й теки, з яких можна брати контекст
+    pub hints_files: Vec<String>,
+    pub hints_x: f32,
+    pub hints_y: f32,
     /// ділитися живим транскриптом із MCP-сервером strila-mcp (локальний файл знімка)
     pub mcp_live: bool,
     pub dark_theme: bool,
@@ -394,6 +406,14 @@ impl Default for Settings {
         Self {
             ui_lang: "uk".into(),
             native_titlebar: false,
+            hints_enabled: false,
+            hints_window: true,
+            hints_model: "gemini-3.8-flash".into(),
+            hints_interval: 40,
+            hints_search: true,
+            hints_files: vec![],
+            hints_x: -1.0,
+            hints_y: -1.0,
             mcp_live: true,
             dark_theme: true,
             pill_enabled: true,

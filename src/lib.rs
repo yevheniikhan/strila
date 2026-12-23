@@ -18,6 +18,7 @@ pub mod livetx;
 pub mod mcp;
 pub mod scenario;
 pub mod glossary;
+pub mod hints;
 pub mod localtts;
 pub mod logging;
 pub mod meeting;

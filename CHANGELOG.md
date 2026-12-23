@@ -10,7 +10,16 @@ All notable changes to STRILA are documented here. The format follows
   interface, install steps, shortcuts and common questions; new 70-second overview videos in both languages
   (`docs/media/strila-overview-en.mp4`, `…-uk.mp4`) with short teasers, and a social preview image.
 
+### Added
+- **Smart hints** (new sidebar page and a window on top of everything): while people talk, STRILA rereads the latest
+  lines in the background, finds terms, acronyms and names of models, standards or organisations, checks them with
+  Google Search and writes short notes; passages from files and folders you add (DOCX, PPTX, XLSX, text, PDF with
+  pdftotext) are used when they relate to what was said. Hints can be pinned, copied or dismissed; the page shows the
+  cost of the requests.
+
 ### Fixed
+- **The pill and other small windows no longer sit on a black rectangle.** Transparency is set for all windows at once,
+  and the main window did not ask for it, so the pill, captions and hints were drawn on black on Windows.
 - The scenario cards no longer jump between one and two rows when the page width changes by a pixel.
 
 ### Added
