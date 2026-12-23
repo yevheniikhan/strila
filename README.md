@@ -25,9 +25,7 @@ into your headphones or into the call, and turns meetings and videos into transc
 [What's new](CHANGELOG.md) ·
 [Українською](README.uk.md)
 
-<a href="docs/media/strila-overview-en.mp4"><img src="docs/media/strila-teaser-en.gif" width="860" alt="STRILA translating a meeting live: English on the left, Ukrainian on the right, captions on top of the screen"></a>
-
-<sub>A 70-second tour: [watch the video](docs/media/strila-overview-en.mp4) · [українською](docs/media/strila-overview-uk.mp4)</sub>
+<a href="#a-70-second-tour"><img src="docs/media/strila-teaser-en.gif" width="860" alt="STRILA translating a meeting live: English on the left, Ukrainian on the right, captions on top of the screen"></a>
 
 </div>
 
@@ -69,6 +67,12 @@ the system credential store and are never passed to other programs.
 **Type to speak, conversation practice and AI assistants.** Type a line and STRILA says it into the call in the
 other language. The Conversation page talks with Gemini Live Duplex, Google's full-duplex voice model. `strila-mcp`
 lets Claude Desktop, Claude Code and other MCP clients read your saved translations and follow the meeting running now.
+
+## A 70-second tour
+
+https://github.com/user-attachments/assets/c23dc96f-6b37-4546-8b6a-d48d44b4a091
+
+<sub>The same tour in Ukrainian is in [README.uk.md](README.uk.md); the files are in [docs/media](docs/media).</sub>
 
 ## Screenshots
 

@@ -25,9 +25,7 @@ STRILA перекладає те, що говорять у Zoom, Google Meet, We
 [Що нового](CHANGELOG.md) ·
 [English](README.md)
 
-<a href="docs/media/strila-overview-uk.mp4"><img src="docs/media/strila-teaser-uk.gif" width="860" alt="STRILA перекладає нараду наживо: англійська ліворуч, українська праворуч, субтитри внизу екрана"></a>
-
-<sub>Огляд за 70 секунд: [дивитися відео](docs/media/strila-overview-uk.mp4) · [in English](docs/media/strila-overview-en.mp4)</sub>
+<a href="#огляд-за-70-секунд"><img src="docs/media/strila-teaser-uk.gif" width="860" alt="STRILA перекладає нараду наживо: англійська ліворуч, українська праворуч, субтитри внизу екрана"></a>
 
 </div>
 
@@ -69,6 +67,12 @@ Ollama чи llama.cpp, а локальний сервер озвучки чит�
 співрозмовника. Сторінка «Розмова» дає поговорити з Gemini Live Duplex, повнодуплексною голосовою моделлю Google.
 `strila-mcp` відкриває Claude Desktop, Claude Code та іншим клієнтам MCP доступ до збережених перекладів і до наради,
 що йде просто зараз.
+
+## Огляд за 70 секунд
+
+https://github.com/user-attachments/assets/8e9c9030-78e9-4854-ac54-8140b261a484
+
+<sub>Англійська версія огляду є в [README.md](README.md), файли відео лежать у [docs/media](docs/media).</sub>
 
 ## Знімки екрана
 
