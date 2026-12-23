@@ -17,7 +17,7 @@ pub struct GlState {
     comments: Vec<String>,
     dirty: bool,
     filter: String,
-    msg: String,
+    pub(super) msg: String,
     confirm_delete: bool,
     rename: String,
     // глосарій із документів
@@ -100,16 +100,14 @@ impl App {
             }
             if button(ui, p, Some(Icon::Import), t("gl.import"), 0, 0.0, 30.0).on_hover_text(t("gl.import_tip")).clicked() {
                 if let Some(f) = rfd::FileDialog::new().add_filter("CSV / TSV / TXT", &["csv", "tsv", "txt"]).pick_file() {
-                    let text = String::from_utf8_lossy(&std::fs::read(&f).unwrap_or_default()).into_owned();
-                    let is_csv = f.extension().is_some_and(|x| x != "txt");
-                    let (entries, pair) = if is_csv { gl::from_deepl(&text) } else { (gl::parse(&text), gl::pair_of(&text)) };
-                    let name = f.file_stem().unwrap_or_default().to_string_lossy().to_string();
-                    let path = gl::new_library_path(&name);
-                    let pair = if pair.is_empty() { format!("{}-{}", s.source_lang, s.target_lang) } else { pair };
-                    let _ = std::fs::write(&path, gl::render(&name, &pair, &entries, &[tf("gl.imported_from", &[&f.display()])]));
-                    let k = path.display().to_string();
-                    self.gl_load(&k);
-                    self.gl.msg = tf("gl.imported", &[&entries.len()]);
+                    match gl::import_file(&f, &format!("{}-{}", s.source_lang, s.target_lang), &tf("gl.imported_from", &[&f.display()])) {
+                        Ok((path, n)) => {
+                            let k = path.display().to_string();
+                            self.gl_load(&k);
+                            self.gl.msg = tf("gl.imported", &[&n]);
+                        }
+                        Err(e) => self.gl.msg = e,
+                    }
                 }
             }
             if !self.gl.msg.is_empty() {

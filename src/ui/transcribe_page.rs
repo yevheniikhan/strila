@@ -76,6 +76,9 @@ impl App {
             let engines = [("gemini", "Gemini".to_string()), ("whisper", t("whisper.engine").to_string())];
             row(ui, p, t("whisper.engine_lbl"), |ui| segmented(ui, p, &mut s.trn_engine, &engines, None));
             if s.trn_engine == "whisper" {
+                self.local_asr_picker(ui, p, s);
+            }
+            if s.trn_engine == "whisper" && s.trn_local_asr != "parakeet" {
                 let inst = crate::whisper::installed();
                 if inst.is_empty() {
                     hint(ui, p, t("whisper.none_installed"));
@@ -93,6 +96,7 @@ impl App {
                     });
                 }
                 hint(ui, p, if crate::whisper::AVAILABLE { t("whisper.engine_hint") } else { t("whisper.unavailable") });
+                whisper_translate_opt(ui, p, s);
             }
             let langs = [("auto", t("trn.lang_auto").to_string()), ("uk", "UK".to_string()), ("en", "EN".to_string()), ("uk,en", "UK + EN".to_string())];
             row(ui, p, t("trn.lang"), |ui| segmented(ui, p, &mut s.trn_language, &langs, None));
@@ -338,7 +342,7 @@ impl App {
     }
 
     /// Власна локальна озвучка: вибір рушія, встановлення в один клік, запуск і стан сервера.
-    fn local_tts_installer(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings) {
+    pub(super) fn local_tts_installer(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings) {
         use crate::localtts as lt;
         let eng: Vec<(&str, String)> = lt::ENGINES.iter().map(|e| (e.id, e.name.to_string())).collect();
         row(ui, p, t("ltts.engine"), |ui| segmented(ui, p, &mut s.local_tts_engine, &eng, None));
@@ -942,7 +946,7 @@ impl App {
         ui.add_space(8.0);
     }
 
-    fn trn_tools(&mut self, ui: &mut egui::Ui, p: &Pal) {
+    pub(super) fn trn_tools(&mut self, ui: &mut egui::Ui, p: &Pal) {
         if !section_header(ui, p, "trn-tools", t("trn.h_tools"), false) {
             return;
         }
@@ -1040,6 +1044,49 @@ impl App {
         hint(ui, p, t("trn.tools_hint"));
         ui.add_space(8.0);
     }
+    /// Вибір локальної моделі розпізнавання (Whisper чи NVIDIA Parakeet) і керування моделлю Parakeet.
+    pub(super) fn local_asr_picker(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings) {
+        let opts = [("whisper", "Whisper".to_string()), ("parakeet", "Parakeet (NVIDIA)".to_string())];
+        row(ui, p, t("pk.local_asr"), |ui| segmented(ui, p, &mut s.trn_local_asr, &opts, None));
+        if s.trn_local_asr == "parakeet" {
+            self.parakeet_manager(ui, p);
+        }
+    }
+
+    /// Стан моделі Parakeet: завантажити, видалити.
+    pub(super) fn parakeet_manager(&mut self, ui: &mut egui::Ui, p: &Pal) {
+        hint(ui, p, t("pk.about"));
+        if !crate::parakeet::AVAILABLE {
+            ui.label(RichText::new(t("pk.unavailable")).font(ui_font(11.5)).color(p.warn));
+            return;
+        }
+        let busy = self.tool_busy.load(Ordering::Relaxed);
+        let size = format!("{:.0} MB", crate::parakeet::total_size() as f64 / 1e6);
+        row(ui, p, crate::parakeet::NAME, |ui| {
+            if crate::parakeet::installed() {
+                ui.label(RichText::new(t("models.have")).font(ui_font(12.0)).color(p.ok));
+                if ui.add_enabled(!busy, egui::Button::new(RichText::new(t("models.delete_yes")).font(ui_font(12.0)))).clicked() {
+                    self.tool_task(|_| crate::parakeet::delete().map(|b| tf("comp.freed", &[&format!("{:.0}", b as f64 / 1e6)])));
+                }
+            } else if ui.add_enabled(!busy, egui::Button::new(RichText::new(tf("pk.download", &[&size])).font(ui_font(12.0)))).clicked() {
+                let cancel = self.dl_cancel.clone();
+                cancel.store(false, Ordering::Relaxed);
+                self.tool_task(move |cb| crate::parakeet::download(cb, &cancel).map(|_| crate::parakeet::NAME.to_string()));
+            }
+        });
+        if busy {
+            let msg = self.tool_msg.lock().unwrap().clone();
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new(msg).font(ui_font(12.0)).color(p.text2));
+                if button(ui, p, Some(Icon::Stop), t("models.cancel"), 0, 0.0, 24.0).clicked() {
+                    self.dl_cancel.store(true, Ordering::Relaxed);
+                }
+            });
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(400));
+        }
+    }
+
     pub(super) fn tool_task(&mut self, f: impl FnOnce(&dyn Fn(u64, u64)) -> Result<String, String> + Send + 'static) {
         let (msg, busy) = (self.tool_msg.clone(), self.tool_busy.clone());
         busy.store(true, Ordering::Relaxed);
@@ -1065,15 +1112,14 @@ impl App {
         // повністю локальний рівень: етапи, що потребують Gemini, не виконуються (ключ туди не йде)
         let local_copy;
         let s = if s.trn_engine == "whisper" && s.trn_translate_engine == "local" {
+            // локальні моделі (local/…) можуть вичитувати, складати глосарій і підсумки; решта лишається вимкненою
+            let cloud = |m: &str| !crate::oai::is_routed(m);
             let mut x = s.clone();
-            x.trn_auto_glossary = false;
-            x.trn_gloss_pause = false;
-            x.trn_proofread = false;
-            x.trn_review = false;
+            if cloud(&s.trn_gloss_model) { x.trn_auto_glossary = false; x.trn_gloss_pause = false; }
+            if cloud(&s.trn_proof_model) { x.trn_proofread = false; x.trn_review = false; }
             x.trn_voice_design = false;
             x.trn_diarization = false;
-            x.trn_summary_short = false;
-            x.trn_summary_detailed = false;
+            if cloud(&s.trn_text_model) { x.trn_summary_short = false; x.trn_summary_detailed = false; }
             local_copy = x;
             &local_copy
         } else { s };
@@ -1180,6 +1226,8 @@ impl App {
             },
             engine: s.trn_engine.clone(),
             whisper_model: s.trn_whisper_model.clone(),
+            whisper_translate: s.trn_whisper_translate,
+            local_asr: s.trn_local_asr.clone(),
             meeting: false,
             folder: None,
             auto_glossary: s.trn_auto_glossary,
@@ -1424,7 +1472,7 @@ impl App {
         ui.add_space(8.0);
     }
 
-    fn trn_whisper(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings) {
+    pub(super) fn trn_whisper(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings) {
         if !section_header(ui, p, "trn-whisper", t("whisper.h"), s.trn_engine == "whisper") {
             return;
         }
@@ -1597,10 +1645,22 @@ impl App {
     }
 }
 
+/// Перемикач «Whisper перекладає англійською» з попередженням про моделі turbo.
+pub(super) fn whisper_translate_opt(ui: &mut egui::Ui, p: &Pal, s: &mut Settings) {
+    row(ui, p, "", |ui| switch(ui, &mut s.trn_whisper_translate, t("whisper.tr")));
+    if s.trn_whisper_translate {
+        if crate::whisper::can_translate(&s.trn_whisper_model) {
+            hint(ui, p, t("whisper.tr_hint"));
+        } else {
+            ui.label(RichText::new(tf("whisper.tr_turbo", &[&s.trn_whisper_model])).font(ui_font(11.5)).color(p.warn));
+        }
+    }
+}
+
 /// Вибір моделі з каталогу (оновлюється без нової версії) і нових моделей API; можна вписати власну назву.
 pub(super) fn model_combo(ui: &mut egui::Ui, p: &Pal, id: &str, value: &mut String, kind: &str) {
     let list = crate::catalog::list(kind);
-    let (_, note) = crate::catalog::resolve(value);
+    let (_, note) = if crate::oai::is_routed(value) { (String::new(), None) } else { crate::catalog::resolve(value) };
     let shown = if note.is_some() { format!("{value} ⚠") } else { value.clone() };
     egui::ComboBox::from_id_salt(id).width(210.0).selected_text(shown).show_ui(ui, |ui| {
         ui.set_min_width(300.0);
@@ -1614,6 +1674,28 @@ pub(super) fn model_combo(ui: &mut egui::Ui, p: &Pal, id: &str, value: &mut Stri
             let label = format!("{}{}{}", c.id, if c.new { format!("  · {}", t("cat.new")) } else { String::new() }, price);
             ui.selectable_value(value, c.id.clone(), RichText::new(label).font(mono(11.5)).color(if c.new { p.accent } else { p.text }))
                 .on_hover_text(&c.label);
+        }
+        if kind == "text" {
+            // локальні моделі Ollama (безкоштовно, дані не виходять з комп'ютера) і обрані моделі OpenRouter
+            let local = crate::oai::installed_local();
+            if !local.is_empty() {
+                ui.separator();
+                ui.label(caps(t("models.local_group"), p));
+                for m in local {
+                    let id = format!("{}{m}", crate::oai::LOCAL);
+                    ui.selectable_value(value, id.clone(), RichText::new(format!("{m}  · {}", t("models.free"))).font(mono(11.5)).color(p.text));
+                }
+            }
+            let favs = ui.ctx().data(|d| d.get_temp::<Vec<String>>(egui::Id::new("or-favs"))).unwrap_or_default();
+            if !favs.is_empty() {
+                ui.separator();
+                ui.label(caps("OpenRouter", p));
+                for f in favs {
+                    let id = format!("{}{f}", crate::oai::OPENROUTER);
+                    let price = crate::oai::openrouter_price(&f).map(|(i, o)| format!("  USD {i:.2}/{o:.2}")).unwrap_or_default();
+                    ui.selectable_value(value, id, RichText::new(format!("{f}{price}")).font(mono(11.5)).color(p.text));
+                }
+            }
         }
     });
     if let Some(n) = note {

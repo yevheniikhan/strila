@@ -140,6 +140,21 @@ pub fn new_library_path(name: &str) -> PathBuf {
     p
 }
 
+/// Імпорт файлу (TXT у форматі STRILA, CSV/TSV з DeepL чи таблиці) у бібліотеку: шлях нового глосарія й кількість термінів.
+pub fn import_file(f: &Path, default_pair: &str, note: &str) -> Result<(PathBuf, usize), String> {
+    let text = String::from_utf8_lossy(&std::fs::read(f).map_err(|e| e.to_string())?).into_owned();
+    let is_csv = f.extension().is_some_and(|x| !x.eq_ignore_ascii_case("txt"));
+    let (entries, pair) = if is_csv { from_deepl(&text) } else { (parse(&text), pair_of(&text)) };
+    if entries.is_empty() {
+        return Err(crate::i18n::t("gl.import_empty").into());
+    }
+    let name = f.file_stem().unwrap_or_default().to_string_lossy().to_string();
+    let path = new_library_path(&name);
+    let pair = if pair.is_empty() { default_pair.to_string() } else { pair };
+    std::fs::write(&path, render(&name, &pair, &entries, &[note.to_string()])).map_err(|e| e.to_string())?;
+    Ok((path, entries.len()))
+}
+
 /// Додає нові терміни (без урахування регістру) до наявних; повертає, скільки додано.
 pub fn merge(into: &mut Vec<Entry>, from: &[Entry]) -> usize {
     let mut seen: std::collections::HashSet<String> = into.iter().map(|e| e.src.to_lowercase()).collect();

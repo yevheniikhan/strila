@@ -13,9 +13,10 @@ use std::sync::Mutex;
 
 pub const GEMINI_KEY: &str = "gemini_api_key";
 pub const VERTEX_KEY: &str = "vertex_api_key";
+pub const OPENROUTER_KEY: &str = "openrouter_api_key";
 
 /// Змінні середовища з ключами: не передаються дочірнім процесам (yt-dlp, ffmpeg, локальні сервери).
-pub const KEY_ENV_VARS: &[&str] = &["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_API_KEY"];
+pub const KEY_ENV_VARS: &[&str] = &["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_API_KEY", "OPENROUTER_API_KEY"];
 
 /// Де зараз лежить ключ.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +43,7 @@ pub struct Secrets {
 fn env_fallback(name: &str) -> Option<String> {
     let vars: &[&str] = match name {
         GEMINI_KEY => &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+        OPENROUTER_KEY => &["OPENROUTER_API_KEY"],
         _ => &[],
     };
     vars.iter().find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()))

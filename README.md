@@ -60,9 +60,11 @@ recognises a video live on one page. Pairs can be edited, merged, exported to De
 also build a glossary from presentations and documents, finding the established equivalents in terminology databases
 and official sources through Google Search.
 
-**Local and private when you want it.** Whisper recognises speech on your computer, TranslateGemma translates through
-Ollama or llama.cpp, and a local speech server voices the result, so a recording never leaves the machine. Keys live in
-the system credential store and are never passed to other programs.
+**Local and private when you want it.** Whisper or NVIDIA Parakeet recognises speech on your computer, TranslateGemma
+translates through Ollama or llama.cpp, Gemma, Qwen or Nemotron edit the text and write glossaries and summaries, and a
+local speech server voices the result, so a recording never leaves the machine. The Models page installs, updates and
+removes local models in a click. Prefer the cloud without Google? OpenRouter brings hundreds of models with one key.
+Keys live in the system credential store and are never passed to other programs.
 
 **Type to speak, conversation practice and AI assistants.** Type a line and STRILA says it into the call in the
 other language. The Conversation page talks with Gemini Live Duplex, Google's full-duplex voice model. `strila-mcp`
@@ -136,8 +138,8 @@ chosen on the Connection page. The interface is in English and Ukrainian.
 project; the app shows the running cost of every session in USD, can stop a video job above a spending limit, and the local
 models cost nothing.
 
-**Does it work offline?** Recognition with Whisper, translation with TranslateGemma and the local voice run without
-the internet. Live translation of a call needs Gemini.
+**Does it work offline?** Recognition with Whisper or Parakeet, translation with TranslateGemma, editing, glossaries and
+summaries with a local Ollama model, and the local voice all run without the internet. Live translation of a call needs Gemini.
 
 **Where do my recordings go?** Sound goes only to Google (or nowhere, with local models). Transcripts and recordings
 stay on your computer. Please record people only with their consent.

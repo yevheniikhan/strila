@@ -37,6 +37,21 @@ fn kind_col(p: &Pal, k: u8) -> Color32 {
     }
 }
 
+/// Назва глосарія за шляхом.
+fn gl_name(path: &str) -> String {
+    std::path::Path::new(path).file_stem().map(|n| n.to_string_lossy().replace('_', " ")).unwrap_or_else(|| path.to_string())
+}
+
+/// Підпис вузла «Глосарій»: готовий файл і/або модель, що збирає новий.
+fn gloss_detail(s: &crate::config::Settings, auto: bool) -> String {
+    let file = s.trn_glossary_file.trim();
+    match (file.is_empty(), auto) {
+        (true, _) => s.trn_gloss_model.clone(),
+        (false, false) => gl_name(file),
+        (false, true) => format!("{} + {}", gl_name(file), s.trn_gloss_model),
+    }
+}
+
 impl App {
     fn sc_nodes(&self, s: &crate::config::Settings) -> Vec<Node> {
         let sh = crate::scenario::read(s);
@@ -51,13 +66,15 @@ impl App {
             id, title: title.to_string(), detail, icon, kind, on, toggle, step, extra: None };
         let mut v = vec![
             n("source", t("sc.n_source"), src, Icon::Folder, 0, true, None, Some("download")),
-            n("asr", t("wf.asr"), if s.trn_engine == "whisper" { format!("Whisper {}", s.trn_whisper_model) }
+            n("asr", t("wf.asr"), if s.trn_engine == "whisper" && s.trn_local_asr == "parakeet" { "Parakeet TDT v3 · NVIDIA".to_string() }
+                                  else if s.trn_engine == "whisper" { format!("Whisper {}{}", s.trn_whisper_model, if s.trn_whisper_translate { " → EN" } else { "" }) }
                                   else if sh.diarization { format!("{} · {}", s.trn_asr_model, t("wf.speakers")) } else { s.trn_asr_model.clone() },
               Icon::Mic, 1, true, None, Some("asr")),
-            n("glossary", t("wf.glossary"), s.trn_gloss_model.clone(), Icon::List, 1, sh.glossary && !local, Some("glossary"), Some("glossary")),
+            n("glossary", t("wf.glossary"), gloss_detail(s, sh.glossary), Icon::List, 1,
+              (sh.glossary && (!local || crate::oai::is_routed(&s.trn_gloss_model))) || !s.trn_glossary_file.trim().is_empty(), Some("glossary"), Some("glossary")),
             n("gloss_check", t("wf.review"), if s.trn_auto_mode { t("wf.auto").to_string() } else { t("wf.you").to_string() },
               Icon::Search, 1, sh.gloss_check && sh.glossary && !local, Some("gloss_check"), Some("review")),
-            n("proofread", t("wf.proofread"), s.trn_proof_model.clone(), Icon::Document, 1, sh.proofread && !local, Some("proofread"), Some("proofread")),
+            n("proofread", t("wf.proofread"), s.trn_proof_model.clone(), Icon::Document, 1, sh.proofread && (!local || crate::oai::is_routed(&s.trn_proof_model)), Some("proofread"), Some("proofread")),
             n("translate", t("wf.translate"), format!("{} → {}", if s.trn_translate_engine == "local" { s.local_llm_model.clone() } else { s.trn_translate_model.clone() },
                                                      s.trn_target_lang.to_uppercase()),
               Icon::Swap, 1, sh.translate, Some("translate"), Some("translate")),
@@ -99,32 +116,45 @@ impl App {
         let cur = crate::scenario::current(&s);
         let ids = crate::scenario::SCENARIOS;
         let gap = 10.0;
-        // округлення вниз: інакше остання картка через похибку переходить на новий рядок і сторінка смикається
-        let w = ((ui.available_width() - gap * (ids.len() as f32 - 1.0)) / ids.len() as f32 - 1.0).floor().max(150.0);
+        // скільки карток уміщується в рядок (не вужчих за 190 px); висота однакова для всіх і рахується
+        // за найдовшим текстом, тож нічого не вилазить за межі картки
+        let avail = ui.available_width();
+        let cols = (((avail + gap) / (190.0 + gap)).floor() as usize).clamp(1, ids.len());
+        let w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32 - 1.0).floor();
         let icons = [Icon::Subtitles, Icon::Swap, Icon::Speaker, Icon::Headphones, Icon::Document];
+        let title_w = w - 12.0 - 24.0 - 10.0 - 12.0;
+        let text_w = w - 24.0;
+        let galleys: Vec<_> = ids.iter().map(|id| {
+            let tg = ui.painter().layout(t(&format!("sc.p_{id}")).to_string(), semibold(13.0), p.text, title_w);
+            let dg = ui.painter().layout(t(&format!("sc.d_{id}")).to_string(), ui_font(11.5), p.text3, text_w);
+            (tg, dg)
+        }).collect();
+        let card_h = galleys.iter().map(|(tg, dg)| 12.0 + tg.size().y.max(24.0) + 8.0 + dg.size().y + 12.0).fold(96.0_f32, f32::max).ceil();
         ui.add_enabled_ui(!running, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
-                for (k, id) in ids.iter().enumerate() {
-                    let sel = cur == Some(*id);
-                    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 114.0), Sense::click());
-                    let painter = ui.painter();
-                    let fill = if sel { p.accent_dim } else if resp.hovered() { p.hover } else { p.raised };
-                    painter.rect(r, 8.0, fill, Stroke::new(1.0_f32, if sel { p.accent } else { p.border }), egui::StrokeKind::Inside);
-                    let ic = Rect::from_min_size(r.min + Vec2::new(12.0, 12.0), Vec2::splat(24.0));
-                    painter.rect_filled(ic, 6.0, if sel { p.accent.gamma_multiply(0.25) } else { p.hover });
-                    paint_icon(painter, ic.shrink(5.0), icons[k], if sel { p.text } else { p.text2 });
-                    // назва може зайняти два рядки у вузькому вікні
-                    let tg = painter.layout(t(&format!("sc.p_{id}")).to_string(), semibold(13.0), p.text, r.right() - ic.right() - 20.0);
-                    let th = tg.size().y;
-                    painter.galley(Pos2::new(ic.right() + 10.0, ic.center().y - th.min(18.0) / 2.0 - (th - 18.0).max(0.0) / 2.0), tg, p.text);
-                    let g = painter.layout(t(&format!("sc.d_{id}")).to_string(), ui_font(11.5), p.text3, r.width() - 24.0);
-                    painter.galley(Pos2::new(r.left() + 12.0, ic.bottom() + 8.0 + (th - 18.0).max(0.0) / 2.0), g, p.text3);
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        crate::scenario::apply(&mut s, id);
+            ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
+            for row_ids in ids.chunks(cols).enumerate().map(|(r, c)| (r * cols, c)) {
+                let (start, chunk) = row_ids;
+                ui.horizontal(|ui| {
+                    for (off, id) in chunk.iter().enumerate() {
+                        let k = start + off;
+                        let sel = cur == Some(*id);
+                        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, card_h), Sense::click());
+                        let painter = ui.painter();
+                        let fill = if sel { p.accent_dim } else if resp.hovered() { p.hover } else { p.raised };
+                        painter.rect(r, 8.0, fill, Stroke::new(1.0_f32, if sel { p.accent } else { p.border }), egui::StrokeKind::Inside);
+                        let (tg, dg) = (galleys[k].0.clone(), galleys[k].1.clone());
+                        let th = tg.size().y.max(24.0);
+                        let ic = Rect::from_min_size(r.min + Vec2::new(12.0, 12.0 + (th - 24.0) / 2.0), Vec2::splat(24.0));
+                        painter.rect_filled(ic, 6.0, if sel { p.accent.gamma_multiply(0.25) } else { p.hover });
+                        paint_icon(painter, ic.shrink(5.0), icons[k], if sel { p.text } else { p.text2 });
+                        painter.galley(Pos2::new(ic.right() + 10.0, r.top() + 12.0 + (th - tg.size().y) / 2.0), tg, p.text);
+                        painter.galley(Pos2::new(r.left() + 12.0, r.top() + 12.0 + th + 8.0), dg, p.text3);
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            crate::scenario::apply(&mut s, id);
+                        }
                     }
-                }
-            });
+                });
+            }
         });
         ui.add_space(6.0);
         let label = match cur { Some(id) => t(&format!("sc.p_{id}")).to_string(), None => t("sc.custom").to_string() };
@@ -366,8 +396,24 @@ impl App {
                 }
             }
             "asr" => {
-                let opts = [("gemini", "Gemini".to_string()), ("whisper", "Whisper".to_string())];
+                let opts = [("gemini", "Gemini".to_string()), ("whisper", t("whisper.engine").to_string())];
                 row(ui, p, t("sc.engine"), |ui| segmented(ui, p, &mut s.trn_engine, &opts, None));
+                if s.trn_engine == "whisper" {
+                    self.local_asr_picker(ui, p, s);
+                }
+                if s.trn_engine == "whisper" && s.trn_local_asr != "parakeet" {
+                    let inst = crate::whisper::installed();
+                    if !inst.is_empty() {
+                        row(ui, p, t("whisper.model"), |ui| {
+                            egui::ComboBox::from_id_salt("sc-wh-model").selected_text(s.trn_whisper_model.clone()).show_ui(ui, |ui| {
+                                for m in &inst { ui.selectable_value(&mut s.trn_whisper_model, m.name.clone(), &m.name); }
+                            });
+                        });
+                    } else {
+                        hint(ui, p, t("whisper.none_installed"));
+                    }
+                    super::transcribe_page::whisper_translate_opt(ui, p, s);
+                }
                 if s.trn_engine != "whisper" {
                     row(ui, p, t("sc.model"), |ui| super::transcribe_page::model_combo(ui, p, "sc-m-asr", &mut s.trn_asr_model, "transcribe"));
                     let mut on = s.trn_diarization;
@@ -375,8 +421,40 @@ impl App {
                 }
             }
             "glossary" => {
-                row(ui, p, t("sc.model"), |ui| super::transcribe_page::model_combo(ui, p, "sc-m-gloss", &mut s.trn_gloss_model, "text"));
-                row(ui, p, "", |ui| switch(ui, &mut s.trn_gloss_search, t("sc.google")));
+                // готовий глосарій з бібліотеки чи файлу
+                let list: Vec<crate::glossary::Info> = crate::glossary::list(s).into_iter().filter(|g| g.path.is_some()).collect();
+                let cur = s.trn_glossary_file.trim().to_string();
+                let shown = if cur.is_empty() { t("sc.gl_none").to_string() } else { gl_name(&cur) };
+                row(ui, p, t("sc.gl_ready"), |ui| {
+                    egui::ComboBox::from_id_salt("sc-gl-ready").width(230.0).selected_text(shown).show_ui(ui, |ui| {
+                        ui.set_min_width(320.0);
+                        ui.selectable_value(&mut s.trn_glossary_file, String::new(), t("sc.gl_none"));
+                        for g in &list {
+                            let path = g.path.as_ref().unwrap().display().to_string();
+                            let kind = if g.kind == crate::glossary::Kind::Auto { t("sc.gl_auto_kind") } else { t("sc.gl_lib_kind") };
+                            let label = format!("{} · {} · {}", g.name, g.pair, tf("sc.gl_terms", &[&g.count]));
+                            ui.selectable_value(&mut s.trn_glossary_file, path.clone(), label).on_hover_text(format!("{kind}\n{path}"));
+                        }
+                    });
+                    if button(ui, p, Some(Icon::Import), t("sc.gl_import"), 0, 0.0, 26.0).on_hover_text(t("sc.gl_import_tip")).clicked() {
+                        if let Some(f) = rfd::FileDialog::new().add_filter("CSV / TSV / TXT", &["csv", "tsv", "txt"]).pick_file() {
+                            let pair = format!("{}-{}", s.source_lang, s.trn_target_lang);
+                            match crate::glossary::import_file(&f, &pair, &tf("gl.imported_from", &[&f.display()])) {
+                                Ok((path, n)) => {
+                                    s.trn_glossary_file = path.display().to_string();
+                                    self.gl.msg = tf("gl.imported", &[&n]);
+                                }
+                                Err(e) => self.gl.msg = e,
+                            }
+                        }
+                    }
+                });
+                if !self.gl.msg.is_empty() { hint(ui, p, &self.gl.msg); }
+                hint(ui, p, t("sc.gl_ready_hint"));
+                if s.trn_auto_glossary {
+                    row(ui, p, t("sc.model"), |ui| super::transcribe_page::model_combo(ui, p, "sc-m-gloss", &mut s.trn_gloss_model, "text"));
+                    row(ui, p, "", |ui| switch(ui, &mut s.trn_gloss_search, t("sc.google")));
+                }
             }
             "gloss_check" => {
                 row(ui, p, "", |ui| switch(ui, &mut s.trn_auto_mode, t("vt.auto_mode")));

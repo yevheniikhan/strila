@@ -1,41 +1,407 @@
 {
-  "schema": 1,
-  "updated": "2026-12-17",
-  "note": "Каталог моделей STRILA. Програма завантажує цей файл з гілки main і оновлює переліки, ціни й моделі сценаріїв без нової версії. Лише дані: назви моделей, ціни USD за 1 млн токенів, заміни виведених моделей.",
-  "models": [
-    {"id": "gemini-4-carbon", "kind": "text", "label": "Gemini 4 Carbon", "price": [{"in": 4.0, "out": 20.0}]},
-    {"id": "gemini-4-argon", "kind": "text", "label": "Gemini 4 Argon", "price": [{"in": 4.0, "out": 20.0}]},
-    {"id": "gemini-4-neon", "kind": "text", "label": "Gemini 4 Neon", "price": [{"in": 3.0, "out": 15.0}]},
-    {"id": "gemini-4-hydrogen", "kind": "text", "label": "Gemini 4 Hydrogen", "price": [{"in": 1.5, "out": 7.5}]},
-    {"id": "gemini-3.8-flash", "kind": "text", "label": "Gemini 3.8 Flash",
-     "price": [{"in": 0.75, "out": 3.75, "until": "2026-12-31"}, {"in": 1.5, "out": 7.5}]},
-    {"id": "gemini-3.5-flash-lite", "kind": "text", "label": "Gemini 3.5 Flash-Lite", "price": [{"in": 0.3, "out": 2.5}]},
-    {"id": "gemini-2.5-pro", "kind": "text", "retired": "2026-12-01", "replacement": "gemini-3.8-flash"},
-    {"id": "gemini-3.8-flash-tts", "kind": "tts", "label": "Gemini 3.8 Flash TTS",
-     "price": [{"in": 0.5, "out": 9.0, "until": "2026-12-31"}, {"in": 1.0, "out": 18.0}]},
-    {"id": "gemini-3.8-flash-lite-tts", "kind": "tts", "label": "Gemini 3.8 Flash-Lite TTS",
-     "price": [{"in": 0.5, "out": 6.0, "until": "2026-12-31"}, {"in": 1.0, "out": 12.0}]},
-    {"id": "gemini-3.1-flash-tts-preview", "kind": "tts", "retired": "2026-11-17", "replacement": "gemini-3.8-flash-lite-tts"},
-    {"id": "gemini-transcribe-1", "kind": "transcribe", "label": "Gemini Transcribe 1", "per_min": 0.005},
-    {"id": "gemini-3.5-transcribe", "kind": "transcribe", "label": "Gemini 3.5 Transcribe", "per_min": 0.005},
-    {"id": "gemini-transcribe-live-1", "kind": "live_transcribe", "label": "Gemini Transcribe Live 1", "per_min": 0.009},
-    {"id": "gemini-3.5-transcribe-live", "kind": "live_transcribe", "label": "Gemini 3.5 Transcribe Live", "per_min": 0.009},
-    {"id": "gemini-4-live-translate", "kind": "live_translate", "label": "Gemini 4 Live Translate"},
-    {"id": "gemini-live-duplex-1", "kind": "live_duplex", "label": "Gemini Live Duplex 1"},
-    {"id": "gemini-3.5-live-translate-preview", "kind": "live_translate", "label": "Gemini 3.5 Live Translate (preview)"}
-  ],
-  "presets": {
-    "economy": {"asr": "gemini-transcribe-1", "glossary": "gemini-3.5-flash-lite", "proofread": "gemini-3.5-flash-lite",
-                "translate": "gemini-3.5-flash-lite", "voices": "gemini-3.5-flash-lite", "tts": "gemini-3.8-flash-lite-tts"},
-    "standard": {"asr": "gemini-transcribe-1", "glossary": "gemini-4-hydrogen", "proofread": "gemini-4-hydrogen",
-                 "translate": "gemini-4-hydrogen", "voices": "gemini-4-hydrogen", "tts": "gemini-3.8-flash-tts"},
-    "premium": {"asr": "gemini-transcribe-1", "glossary": "gemini-4-carbon", "proofread": "gemini-4-carbon",
-                "translate": "gemini-4-carbon", "voices": "gemini-4-hydrogen", "tts": "gemini-3.8-flash-tts"},
-    "local": {"llm": "translategemma:12b", "tts": "zonos3"}
+ "schema": 1,
+ "updated": "2026-12-23",
+ "note": "Каталог моделей STRILA. Програма завантажує цей файл з гілки main і оновлює переліки, ціни й моделі сценаріїв без нової версії. Лише дані: назви моделей, ціни USD за 1 млн токенів, заміни виведених моделей.",
+ "models": [
+  {
+   "id": "gemini-4-carbon",
+   "kind": "text",
+   "label": "Gemini 4 Carbon",
+   "price": [
+    {
+     "in": 4.0,
+     "out": 20.0
+    }
+   ]
   },
-  "voices": ["Charon", "Kore", "Iapetus", "Erinome", "Schedar", "Despina", "Rasalgethi", "Sadaltager", "Orus", "Alnilam",
-             "Algieba", "Achird", "Umbriel", "Zubenelgenubi", "Gacrux", "Sulafat", "Vindemiatrix", "Achernar", "Aoede",
-             "Callirrhoe", "Autonoe", "Leda", "Zephyr", "Puck", "Fenrir", "Enceladus", "Algenib", "Laomedeia",
-             "Pulcherrima", "Sadachbia"],
-  "local": {"llm": ["translategemma:12b", "translategemma:4b", "translategemma:27b"], "tts": ["zonos3"]}
+  {
+   "id": "gemini-4-argon",
+   "kind": "text",
+   "label": "Gemini 4 Argon",
+   "price": [
+    {
+     "in": 4.0,
+     "out": 20.0
+    }
+   ]
+  },
+  {
+   "id": "gemini-4-neon",
+   "kind": "text",
+   "label": "Gemini 4 Neon",
+   "price": [
+    {
+     "in": 3.0,
+     "out": 15.0
+    }
+   ]
+  },
+  {
+   "id": "gemini-4-hydrogen",
+   "kind": "text",
+   "label": "Gemini 4 Hydrogen",
+   "price": [
+    {
+     "in": 1.5,
+     "out": 7.5
+    }
+   ]
+  },
+  {
+   "id": "gemini-3.8-flash",
+   "kind": "text",
+   "label": "Gemini 3.8 Flash",
+   "price": [
+    {
+     "in": 0.75,
+     "out": 3.75,
+     "until": "2026-12-31"
+    },
+    {
+     "in": 1.5,
+     "out": 7.5
+    }
+   ]
+  },
+  {
+   "id": "gemini-3.5-flash-lite",
+   "kind": "text",
+   "label": "Gemini 3.5 Flash-Lite",
+   "price": [
+    {
+     "in": 0.3,
+     "out": 2.5
+    }
+   ]
+  },
+  {
+   "id": "gemini-2.5-pro",
+   "kind": "text",
+   "retired": "2026-12-01",
+   "replacement": "gemini-3.8-flash"
+  },
+  {
+   "id": "gemini-3.8-flash-tts",
+   "kind": "tts",
+   "label": "Gemini 3.8 Flash TTS",
+   "price": [
+    {
+     "in": 0.5,
+     "out": 9.0,
+     "until": "2026-12-31"
+    },
+    {
+     "in": 1.0,
+     "out": 18.0
+    }
+   ]
+  },
+  {
+   "id": "gemini-3.8-flash-lite-tts",
+   "kind": "tts",
+   "label": "Gemini 3.8 Flash-Lite TTS",
+   "price": [
+    {
+     "in": 0.5,
+     "out": 6.0,
+     "until": "2026-12-31"
+    },
+    {
+     "in": 1.0,
+     "out": 12.0
+    }
+   ]
+  },
+  {
+   "id": "gemini-3.1-flash-tts-preview",
+   "kind": "tts",
+   "retired": "2026-11-17",
+   "replacement": "gemini-3.8-flash-lite-tts"
+  },
+  {
+   "id": "gemini-transcribe-1",
+   "kind": "transcribe",
+   "label": "Gemini Transcribe 1",
+   "per_min": 0.005
+  },
+  {
+   "id": "gemini-3.5-transcribe",
+   "kind": "transcribe",
+   "label": "Gemini 3.5 Transcribe",
+   "per_min": 0.005
+  },
+  {
+   "id": "gemini-transcribe-live-1",
+   "kind": "live_transcribe",
+   "label": "Gemini Transcribe Live 1",
+   "per_min": 0.009
+  },
+  {
+   "id": "gemini-3.5-transcribe-live",
+   "kind": "live_transcribe",
+   "label": "Gemini 3.5 Transcribe Live",
+   "per_min": 0.009
+  },
+  {
+   "id": "gemini-4-live-translate",
+   "kind": "live_translate",
+   "label": "Gemini 4 Live Translate"
+  },
+  {
+   "id": "gemini-live-duplex-1",
+   "kind": "live_duplex",
+   "label": "Gemini Live Duplex 1"
+  },
+  {
+   "id": "gemini-3.5-live-translate-preview",
+   "kind": "live_translate",
+   "label": "Gemini 3.5 Live Translate (preview)"
+  }
+ ],
+ "presets": {
+  "economy": {
+   "asr": "gemini-transcribe-1",
+   "glossary": "gemini-3.5-flash-lite",
+   "proofread": "gemini-3.5-flash-lite",
+   "translate": "gemini-3.5-flash-lite",
+   "voices": "gemini-3.5-flash-lite",
+   "tts": "gemini-3.8-flash-lite-tts"
+  },
+  "standard": {
+   "asr": "gemini-transcribe-1",
+   "glossary": "gemini-4-hydrogen",
+   "proofread": "gemini-4-hydrogen",
+   "translate": "gemini-4-hydrogen",
+   "voices": "gemini-4-hydrogen",
+   "tts": "gemini-3.8-flash-tts"
+  },
+  "premium": {
+   "asr": "gemini-transcribe-1",
+   "glossary": "gemini-4-carbon",
+   "proofread": "gemini-4-carbon",
+   "translate": "gemini-4-carbon",
+   "voices": "gemini-4-hydrogen",
+   "tts": "gemini-3.8-flash-tts"
+  },
+  "local": {
+   "llm": "translategemma:12b",
+   "tts": "zonos3",
+   "glossary": "local/gemma4:12b",
+   "proofread": "local/gemma4:12b",
+   "voices": "local/gemma4:12b",
+   "text": "local/gemma4:12b"
+  }
+ },
+ "voices": [
+  "Charon",
+  "Kore",
+  "Iapetus",
+  "Erinome",
+  "Schedar",
+  "Despina",
+  "Rasalgethi",
+  "Sadaltager",
+  "Orus",
+  "Alnilam",
+  "Algieba",
+  "Achird",
+  "Umbriel",
+  "Zubenelgenubi",
+  "Gacrux",
+  "Sulafat",
+  "Vindemiatrix",
+  "Achernar",
+  "Aoede",
+  "Callirrhoe",
+  "Autonoe",
+  "Leda",
+  "Zephyr",
+  "Puck",
+  "Fenrir",
+  "Enceladus",
+  "Algenib",
+  "Laomedeia",
+  "Pulcherrima",
+  "Sadachbia"
+ ],
+ "local": {
+  "llm": [
+   "translategemma:12b",
+   "translategemma:4b",
+   "translategemma:27b"
+  ],
+  "tts": [
+   "zonos3"
+  ],
+  "picks": [
+   {
+    "id": "translategemma:4b",
+    "tasks": [
+     "translate"
+    ],
+    "vendor": "Google",
+    "note_uk": "Лише переклад, 55 мов. Найлегша, для ноутбука.",
+    "note_en": "Translation only, 55 languages. The lightest, for a laptop."
+   },
+   {
+    "id": "translategemma:12b",
+    "tasks": [
+     "translate"
+    ],
+    "vendor": "Google",
+    "note_uk": "Лише переклад, 55 мов; за оцінкою Google точніша за Gemma 3 27B.",
+    "note_en": "Translation only, 55 languages; Google reports it beats Gemma 3 27B."
+   },
+   {
+    "id": "translategemma:27b",
+    "tasks": [
+     "translate"
+    ],
+    "vendor": "Google",
+    "note_uk": "Лише переклад, найточніша з трьох; потрібна відеокарта з великою пам'яттю.",
+    "note_en": "Translation only, the most accurate of the three; needs a GPU with plenty of memory."
+   },
+   {
+    "id": "gemma4:12b",
+    "tasks": [
+     "edit",
+     "summary",
+     "glossary",
+     "hints",
+     "translate"
+    ],
+    "size_gb": 7.6,
+    "vendor": "Google",
+    "note_uk": "Вичитка, глосарій, підсумки й підказки; добре знає українську. Типова для рівня «Локально».",
+    "note_en": "Editing, glossaries, summaries and hints; good Ukrainian. The default for the Local tier."
+   },
+   {
+    "id": "gemma4:26b",
+    "tasks": [
+     "edit",
+     "summary",
+     "glossary",
+     "hints",
+     "translate"
+    ],
+    "size_gb": 18.0,
+    "vendor": "Google",
+    "note_uk": "Суміш експертів (4 млрд активних параметрів): якість великої моделі, швидкість малої.",
+    "note_en": "Mixture of experts (4B active): large-model quality at small-model speed."
+   },
+   {
+    "id": "gemma4:31b",
+    "tasks": [
+     "edit",
+     "summary",
+     "glossary",
+     "hints",
+     "translate"
+    ],
+    "size_gb": 20.0,
+    "vendor": "Google",
+    "note_uk": "Найякісніша Gemma для текстів; потрібно близько 24 ГБ пам'яті.",
+    "note_en": "The best Gemma for text; needs about 24 GB of memory."
+   },
+   {
+    "id": "qwen3.5:4b",
+    "tasks": [
+     "edit",
+     "summary",
+     "hints"
+    ],
+    "size_gb": 3.4,
+    "vendor": "Alibaba Qwen",
+    "note_uk": "Маленька й швидка, для підказок і коротких підсумків.",
+    "note_en": "Small and fast, for hints and short summaries."
+   },
+   {
+    "id": "qwen3.5:9b",
+    "tasks": [
+     "edit",
+     "summary",
+     "glossary",
+     "hints",
+     "translate"
+    ],
+    "size_gb": 6.6,
+    "vendor": "Alibaba Qwen",
+    "note_uk": "Вичитка й підсумки; контекст 256 тис. токенів, тож довгі записи вміщуються цілком.",
+    "note_en": "Editing and summaries; 256K context, so long recordings fit whole."
+   },
+   {
+    "id": "qwen3.8:27b",
+    "tasks": [
+     "edit",
+     "summary",
+     "glossary",
+     "hints",
+     "translate"
+    ],
+    "size_gb": 18.0,
+    "vendor": "Alibaba Qwen",
+    "note_uk": "Сильна вичитка й глосарії, контекст 256 тис. токенів; «міркування» STRILA вимикає.",
+    "note_en": "Strong editing and glossaries, 256K context; STRILA turns thinking off."
+   },
+   {
+    "id": "qwen4:35b-a3b",
+    "tasks": [
+     "edit",
+     "summary",
+     "glossary",
+     "hints",
+     "translate"
+    ],
+    "size_gb": 37.0,
+    "vendor": "Alibaba Qwen",
+    "note_uk": "Qwen 4 (грудень 2026): суміш експертів, 3 млрд активних, контекст 1 млн; потрібно 48 ГБ пам'яті й Ollama 0.40.21+.",
+    "note_en": "Qwen 4 (Dec 2026): mixture of experts, 3B active, 1M context; needs 48 GB of memory and Ollama 0.40.21+."
+   },
+   {
+    "id": "nemotron-3.5-bolt:e4b",
+    "tasks": [
+     "summary",
+     "hints",
+     "edit"
+    ],
+    "size_gb": 7.9,
+    "vendor": "NVIDIA",
+    "note_uk": "Швидка компактна модель NVIDIA для розмов і інструкцій; українська офіційно не заявлена.",
+    "note_en": "NVIDIA's fast compact model for chat and instructions; Ukrainian is not officially listed."
+   },
+   {
+    "id": "nemotron-3.5-lightning:30b",
+    "tasks": [
+     "summary",
+     "hints",
+     "edit"
+    ],
+    "vendor": "NVIDIA",
+    "note_uk": "Суміш експертів NVIDIA (3 млрд активних), контекст 1 млн; найкраще з англійською.",
+    "note_en": "NVIDIA mixture of experts (3B active), 1M context; best with English."
+   },
+   {
+    "id": "nemotron-3-nano:4b",
+    "tasks": [
+     "summary",
+     "hints"
+    ],
+    "vendor": "NVIDIA",
+    "note_uk": "Найлегша модель NVIDIA; найкраще працює з англійськими текстами.",
+    "note_en": "NVIDIA's lightest model; works best with English text."
+   },
+   {
+    "id": "hf.co/INSAIT-Institute/MamayLM-Gemma-3-12B-IT-v1.0-GGUF",
+    "tasks": [
+     "edit",
+     "summary",
+     "glossary",
+     "translate"
+    ],
+    "vendor": "INSAIT",
+    "note_uk": "MamayLM: Gemma 3 12B, донавчена для української.",
+    "note_en": "MamayLM: Gemma 3 12B tuned for Ukrainian."
+   }
+  ]
+ }
 }

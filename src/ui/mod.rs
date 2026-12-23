@@ -8,6 +8,7 @@ mod pill;
 mod scenarios_page;
 mod glossary_page;
 mod hints_page;
+mod models_page;
 mod shell;
 mod speak_page;
 mod speak_widget;
@@ -74,16 +75,16 @@ pub(crate) fn lang_combo_opt(ui: &mut egui::Ui, id: &str, value: &mut String, ex
 const TRANSCRIPT_TAIL: usize = 300;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Page { Connection, Audio, Subtitles, Session, Dialogue, Transcribe, Duplex, Speak, Log, Scenarios, Glossaries, Hints }
+enum Page { Connection, Audio, Subtitles, Session, Dialogue, Transcribe, Duplex, Speak, Log, Scenarios, Glossaries, Hints, Models }
 
 impl Page {
-    fn all() -> [(Page, Icon, &'static str); 12] {
+    fn all() -> [(Page, Icon, &'static str); 13] {
         [(Page::Connection, Icon::Key, "nav.connection"), (Page::Audio, Icon::Mic, "nav.audio"),
          (Page::Subtitles, Icon::Subtitles, "nav.subtitles"), (Page::Session, Icon::Clock, "nav.sessions"),
          (Page::Dialogue, Icon::Document, "nav.dialogue"), (Page::Transcribe, Icon::Tone, "nav.transcribe"),
          (Page::Duplex, Icon::Duplex, "nav.duplex"), (Page::Speak, Icon::Keyboard, "nav.speak"), (Page::Log, Icon::List, "nav.log"),
          (Page::Scenarios, Icon::Flow, "nav.scenarios"), (Page::Glossaries, Icon::Book, "nav.glossaries"),
-         (Page::Hints, Icon::Search, "nav.hints")]
+         (Page::Hints, Icon::Search, "nav.hints"), (Page::Models, Icon::Plug, "nav.models")]
     }
 }
 
@@ -199,6 +200,7 @@ impl App {
         };
         app.key_session_prev = app.sh.settings.lock().unwrap().key_session_only;
         hints_page::spawn(app.sh.clone());
+        crate::oai::set_openrouter_key(&app.sh.secrets.get(crate::secrets::OPENROUTER_KEY));
         if app.sh.settings.lock().unwrap().models_auto_refresh && std::env::var("STRILA_DEMO").is_err() {
             crate::catalog::refresh_if_stale(app.sh.secrets.get(GEMINI_KEY));
         }
@@ -218,7 +220,7 @@ impl App {
         if let Ok(p) = std::env::var("STRILA_PAGE") {
             let pg = match p.as_str() {
                 "connection" => Some(Page::Connection), "audio" => Some(Page::Audio), "subtitles" => Some(Page::Subtitles),
-                "session" => Some(Page::Session), "dialogue" => Some(Page::Dialogue), "transcribe" => Some(Page::Transcribe), "scenarios" => Some(Page::Scenarios), "glossaries" => Some(Page::Glossaries), "hints" => Some(Page::Hints), "duplex" => Some(Page::Duplex), "speak" => Some(Page::Speak),
+                "session" => Some(Page::Session), "dialogue" => Some(Page::Dialogue), "transcribe" => Some(Page::Transcribe), "scenarios" => Some(Page::Scenarios), "glossaries" => Some(Page::Glossaries), "hints" => Some(Page::Hints), "models" => Some(Page::Models), "duplex" => Some(Page::Duplex), "speak" => Some(Page::Speak),
                 "log" => Some(Page::Log), _ => None,
             };
             self.insp = None;
@@ -905,6 +907,7 @@ impl App {
                         Page::Scenarios => self.page_scenarios(ui, p),
                         Page::Glossaries => self.page_glossaries(ui, p),
                         Page::Hints => self.page_hints(ui, p),
+                        Page::Models => self.page_models(ui, p),
                     }
                     if detail_footer(ui, p) {
                         let mut g = self.sh.settings.lock().unwrap();
@@ -1969,6 +1972,8 @@ impl eframe::App for App {
         {
             let s = self.sh.settings.lock().unwrap().clone();
             self.sh.sync_subtitles(&s);
+            crate::oai::set_local_url(&s.local_llm_url);
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("or-favs"), s.openrouter_favs.clone()));
         }
         // Каркас як у Linear: бічна панель на тлі вікна, а вміст лежить на заокругленій панелі з відступом 8 px.
         let scr = ctx.screen_rect();

@@ -61,7 +61,7 @@ pub fn spawn(sh: Arc<Shared>) {
             continue;
         }
         let key = sh.secrets.get(crate::secrets::GEMINI_KEY);
-        if key.trim().is_empty() {
+        if key.trim().is_empty() && !crate::oai::is_routed(&s.hints_model) {
             let mut g = hints::state().lock().unwrap();
             g.error = t("hints.no_key").into();
             g.force = false;

@@ -223,6 +223,10 @@ pub struct JobSpec {
     /// «gemini» (хмарне розпізнавання) або «whisper» (локальна модель)
     pub engine: String,
     pub whisper_model: String,
+    /// Whisper одразу перекладає мовлення англійською
+    pub whisper_translate: bool,
+    /// whisper або parakeet
+    pub local_asr: String,
     /// запис наради: лівий канал співрозмовники, правий я (мовців розділяють канали)
     pub meeting: bool,
     /// тека результатів замість Transcripts/<дата_назва> (наприклад, тека наради)
@@ -267,7 +271,7 @@ impl Default for JobSpec {
             thinking: String::new(), pdf_engine: String::new(), keep_audio: true, translate: false, dub: false,
             target_lang: "uk".into(), review: false, review_extra: 0, dub_opts: Default::default(), bg_volume: 0.2, keep_original_track: true,
             bg_separate: false, profile: ProfileRef::default(), engine: "gemini".into(),
-            whisper_model: crate::whisper::DEFAULT_MODEL.into(), meeting: false, folder: None,
+            whisper_model: crate::whisper::DEFAULT_MODEL.into(), whisper_translate: false, local_asr: "whisper".into(), meeting: false, folder: None,
             auto_glossary: false, gloss_model: "gemini-4-hydrogen".into(), gloss_search: false, gloss_pause: false,
             translate_engine: "gemini".into(), local_llm_url: String::new(), local_llm_model: String::new(),
             cost_limit: 0.0, cost_per_min: 0.0, auto_mode: false,
@@ -526,6 +530,9 @@ impl Ctx<'_> {
 /// лівий (співрозмовники) і правий (я), тож мовців розділено без діаризації.
 fn transcribe_local(spec: &JobSpec, ctx: &Ctx, input: &Path, title: &str, info: &MediaInfo, total: f64) -> Result<Transcript, String> {
     use crate::i18n::{t, tf};
+    if spec.local_asr == "parakeet" {
+        return transcribe_parakeet(spec, ctx, input, title, info, total);
+    }
     let model = crate::whisper::model_path(&spec.whisper_model);
     if !model.is_file() {
         return Err(tf("whisper.no_model", &[&spec.whisper_model]));
@@ -535,6 +542,9 @@ fn transcribe_local(spec: &JobSpec, ctx: &Ctx, input: &Path, title: &str, info: 
         _ => None,
     };
     let prompt = spec.vocabulary.iter().take(60).cloned().collect::<Vec<_>>().join(", ");
+    if spec.whisper_translate {
+        ctx.note(if crate::whisper::can_translate(&spec.whisper_model) { t("whisper.tr_note").into() } else { tf("whisper.tr_turbo", &[&spec.whisper_model]) });
+    }
     if spec.diarization && !spec.meeting {
         ctx.note(t("whisper.no_diarization").into());
     }
@@ -559,8 +569,10 @@ fn transcribe_local(spec: &JobSpec, ctx: &Ctx, input: &Path, title: &str, info: 
             ctx.progress(base + 0.55 / n as f32 * p.clamp(0.0, 1.0));
             ctx.step_progress("asr", (i as f32 + p.clamp(0.0, 1.0)) / n as f32);
         };
-        let (segs, code) = crate::whisper::transcribe(&model, &pcm, lang.as_deref(), &prompt, &prog, ctx.cancel)?;
-        if language.is_empty() { language = code; }
+        let translate = spec.whisper_translate && crate::whisper::can_translate(&spec.whisper_model);
+        let (segs, code) = crate::whisper::transcribe(&model, &pcm, lang.as_deref(), &prompt, translate, &prog, ctx.cancel)?;
+        // переклад Whisper дає англійський текст: далі він і є мовою оригіналу
+        if language.is_empty() { language = if translate { "en".into() } else { code }; }
         results.push((label.clone(), segs));
     }
     let segments = if stereo {
@@ -571,6 +583,58 @@ fn transcribe_local(spec: &JobSpec, ctx: &Ctx, input: &Path, title: &str, info: 
         results.pop().map(|r| r.1).unwrap_or_default()
     };
     ctx.note(tf("whisper.done", &[&segments.len(), &spec.whisper_model]));
+    Ok(Transcript {
+        title: title.to_string(),
+        source: if info.url.is_empty() { title.to_string() } else { info.url.clone() },
+        language, duration_s: total, timed: true, segments,
+    })
+}
+
+/// Розпізнавання NVIDIA Parakeet TDT: так само канали наради окремо; мову модель визначає сама.
+fn transcribe_parakeet(spec: &JobSpec, ctx: &Ctx, input: &Path, title: &str, info: &MediaInfo, total: f64) -> Result<Transcript, String> {
+    use crate::i18n::{t, tf};
+    if !crate::parakeet::AVAILABLE {
+        return Err(t("pk.unavailable").into());
+    }
+    if !crate::parakeet::installed() {
+        return Err(t("pk.no_model").into());
+    }
+    if spec.whisper_translate {
+        ctx.note(t("pk.no_translate").into());
+    }
+    let stereo = spec.meeting && media::channels(input).unwrap_or(1) >= 2;
+    let passes: Vec<(Option<u32>, String)> = if stereo {
+        vec![(Some(0), t("meet.others").to_string()), (Some(1), t("meet.me").to_string())]
+    } else {
+        vec![(None, String::new())]
+    };
+    let n = passes.len();
+    let mut results = Vec::new();
+    for (i, (ch, _)) in passes.iter().enumerate() {
+        ctx.check()?;
+        let base = 0.15 + 0.55 * i as f32 / n as f32;
+        ctx.stage(tf("whisper.st_decode", &[&hms(total)]), base);
+        let pcm = media::to_pcm16k(input, *ch, ctx.cancel)?;
+        ctx.check()?;
+        ctx.stage(tf("whisper.st_run", &[&crate::parakeet::NAME]), base);
+        let prog = |p: f32| {
+            ctx.progress(base + 0.55 / n as f32 * p.clamp(0.0, 1.0));
+            ctx.step_progress("asr", (i as f32 + p.clamp(0.0, 1.0)) / n as f32);
+        };
+        results.push(crate::parakeet::transcribe(&pcm, &prog, ctx.cancel)?);
+    }
+    let segments = if stereo {
+        let me = results.pop().unwrap_or_default();
+        let others = results.pop().unwrap_or_default();
+        crate::whisper::merge_channels(others, me, &t("meet.others"), &t("meet.me"))
+    } else {
+        results.pop().unwrap_or_default()
+    };
+    ctx.note(tf("whisper.done", &[&segments.len(), &crate::parakeet::NAME]));
+    let language = match spec.language_codes.as_slice() {
+        [one] => one.split('-').next().unwrap_or("").to_string(),
+        _ => String::new(),
+    };
     Ok(Transcript {
         title: title.to_string(),
         source: if info.url.is_empty() { title.to_string() } else { info.url.clone() },
@@ -806,19 +870,21 @@ fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
         }
         // локальне розпізнавання працює без ключа; вичитка, глосарій і підсумки потребують Gemini,
         // переклад і озвучка теж, якщо вони не локальні
-        let local_tr = spec.translate_engine == "local";
+        // етапи з локальною моделлю чи моделлю OpenRouter (local/…, openrouter/…) ключа Google не потребують
+        let routed = |m: &str| crate::oai::is_routed(m);
+        let local_tr = spec.translate_engine == "local" || routed(spec.translator());
         let local_dub = local_tr && spec.dub_opts.engine == "local";
-        if spec.proofread || spec.auto_glossary || spec.summary_short || spec.summary_detailed
-            || (spec.translate && !local_tr) || (spec.dub && !local_dub) {
-            ctx.note(t("whisper.no_key_ai").into());
-        }
-        spec_ai.proofread = false;
-        spec_ai.auto_glossary = false;
+        spec_ai.proofread = spec.proofread && routed(spec.proof());
+        spec_ai.auto_glossary = spec.auto_glossary && routed(&spec.gloss_model);
         spec_ai.translate = spec.translate && local_tr;
         spec_ai.dub = spec.dub && local_dub;
         spec_ai.dub_opts.voice_design = false;
-        spec_ai.summary_short = false;
-        spec_ai.summary_detailed = false;
+        spec_ai.summary_short = spec.summary_short && routed(&spec.text_model);
+        spec_ai.summary_detailed = spec.summary_detailed && routed(&spec.text_model);
+        if spec_ai.proofread != spec.proofread || spec_ai.auto_glossary != spec.auto_glossary || spec_ai.translate != spec.translate
+            || spec_ai.dub != spec.dub || spec_ai.summary_short != spec.summary_short || spec_ai.summary_detailed != spec.summary_detailed {
+            ctx.note(t("whisper.no_key_ai").into());
+        }
     }
     let spec = &spec_ai;
     for n in &spec.notes {
@@ -857,7 +923,8 @@ fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
         mark.save(&folder);
     }
     // підписи налаштувань: результат етапу береться з попереднього запуску лише за тих самих налаштувань
-    let asr_sig = format!("{}|{}|{}|{}|{}|{}|{}", spec.engine, if spec.engine == "whisper" { &spec.whisper_model } else { spec.asr() },
+    let local_model = if spec.local_asr == "parakeet" { crate::parakeet::NAME.to_string() } else { format!("{}{}", spec.whisper_model, if spec.whisper_translate { ">en" } else { "" }) };
+    let asr_sig = format!("{}|{}|{}|{}|{}|{}|{}", spec.engine, if spec.engine == "whisper" { local_model.as_str() } else { spec.asr() },
                           spec.diarization, spec.timestamps, spec.smart, spec.language_codes.join(","), spec.vocabulary.join(","));
     let proof_sig = format!("{}|{}|{}|{}|{asr_sig}", spec.proof(), spec.thinking, spec.search, spec.auto_glossary);
     ctx.st.lock().unwrap().folder = Some(folder.clone());

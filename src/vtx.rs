@@ -29,6 +29,13 @@ pub fn apply(s: &mut Settings, preset: &str) {
         s.trn_max_speed = 1.3;
         set(&mut s.local_llm_model, &m.llm);
         set(&mut s.local_tts_model, &m.tts);
+        // вичитка, глосарій, голоси й підсумки: загальна локальна модель (Gemma, Qwen тощо через Ollama)
+        set(&mut s.trn_gloss_model, &m.glossary);
+        set(&mut s.trn_proof_model, &m.proofread);
+        set(&mut s.trn_voice_model, &m.voices);
+        set(&mut s.trn_text_model, &m.text);
+        s.trn_search = false;
+        s.trn_gloss_search = false;
         return;
     }
     s.trn_engine = "gemini".into();
@@ -72,6 +79,12 @@ pub fn current(s: &Settings) -> Option<&'static str> {
 /// Ціна моделі за 1 млн токенів (вхід, вихід), USD, з каталогу: зараз або після оголошеної зміни.
 /// Для моделей без ціни в каталозі (нові з API) береться обережна оцінка.
 pub fn price(model: &str, later: bool) -> (f64, f64) {
+    if crate::oai::is_local(model) {
+        return (0.0, 0.0);
+    }
+    if let Some(p) = crate::oai::openrouter_price(model) {
+        return p;
+    }
     match crate::catalog::price(model) {
         Some((now, next, _)) => if later { next } else { now },
         None if model.contains("tts") => (1.0, 18.0),
@@ -93,7 +106,10 @@ fn think(level: &str) -> f64 {
 /// Розрахунок: ~160 слів мовлення на хвилину, переклад частинами з оглядом тексту, 25 аудіотокенів на секунду озвучки.
 pub fn estimate(s: &Settings) -> (f64, f64) {
     // усе локально: етапи Gemini у такому завданні не виконуються, тож і не коштують
-    if s.trn_engine == "whisper" && s.trn_translate_engine == "local" && (s.trn_tts_engine == "local" || !s.trn_dub) {
+    let paid = |m: &str| m.starts_with(crate::oai::OPENROUTER);
+    if s.trn_engine == "whisper" && s.trn_translate_engine == "local" && (s.trn_tts_engine == "local" || !s.trn_dub)
+        && !(s.trn_proofread && paid(&s.trn_proof_model)) && !(s.trn_auto_glossary && paid(&s.trn_gloss_model))
+        && !((s.trn_summary_short || s.trn_summary_detailed) && paid(&s.trn_text_model)) {
         return (0.0, 0.0);
     }
     let one = |later: bool| -> f64 {
@@ -172,8 +188,10 @@ pub fn plan(spec: &JobSpec) -> Vec<Step> {
         v.push(step("download", "yt-dlp"));
     }
     if media {
-        let d = if spec.engine == "whisper" {
-            format!("Whisper {} · {}", spec.whisper_model, t("wf.local"))
+        let d = if spec.engine == "whisper" && spec.local_asr == "parakeet" {
+            format!("Parakeet TDT v3 · {}", t("wf.local"))
+        } else if spec.engine == "whisper" {
+            format!("Whisper {}{} · {}", spec.whisper_model, if spec.whisper_translate && crate::whisper::can_translate(&spec.whisper_model) { " → EN" } else { "" }, t("wf.local"))
         } else if spec.diarization {
             format!("{} · {}", spec.asr(), t("wf.speakers"))
         } else {

@@ -14,8 +14,9 @@ pub(super) const MAIN_PAGES: [(Page, Icon, &str); 7] = [
     (Page::Speak, Icon::Keyboard, "nav.speak"),
     (Page::Dialogue, Icon::Document, "nav.dialogue"),
 ];
-pub(super) const SETTINGS_PAGES: [(Page, Icon, &str); 5] = [
+pub(super) const SETTINGS_PAGES: [(Page, Icon, &str); 6] = [
     (Page::Connection, Icon::Key, "nav.connection"),
+    (Page::Models, Icon::Plug, "nav.models"),
     (Page::Audio, Icon::Mic, "nav.audio"),
     (Page::Subtitles, Icon::Subtitles, "nav.subtitles"),
     (Page::Session, Icon::Clock, "nav.sessions"),

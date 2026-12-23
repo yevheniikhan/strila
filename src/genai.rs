@@ -477,6 +477,9 @@ impl Client {
 
     /// Генерація тексту з вкладеним файлом (аудіо чи відео з Files API).
     pub fn generate_with_file(&self, model: &str, system: &str, user: &str, file: &GFile) -> R<GenOut> {
+        if crate::oai::is_routed(model) {
+            return Err(ApiError::net(crate::i18n::tf("oai.no_files", &[&model])));
+        }
         let base = &self.base;
         let url = format!("{base}/v1beta/models/{model}:generateContent");
         let mut body = json!({
@@ -509,6 +512,10 @@ impl Client {
 
     /// Генерація тексту. `search` вмикає Google Search; якщо модель його не підтримує, повторює без нього.
     pub fn generate(&self, model: &str, system: &str, user: &str, search: bool, thinking: &str) -> R<GenOut> {
+        // локальні моделі й OpenRouter: назва моделі сама визначає, куди йде запит
+        if crate::oai::is_routed(model) {
+            return crate::oai::generate(model, system, user, search, &self.cancel);
+        }
         let base = &self.base;
         let url = format!("{base}/v1beta/models/{model}:generateContent");
         let mut body = json!({

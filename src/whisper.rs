@@ -239,6 +239,13 @@ impl Session {
     /// Повертає сегменти з часом від початку сигналу (секунди) і код мови.
     pub fn run(&self, pcm: &[f32], lang: Option<&str>, prompt: &str, fast: bool,
                progress: &(dyn Fn(f32) + Sync), cancel: &AtomicBool) -> Result<(Vec<Segment>, String), String> {
+        self.run_ex(pcm, lang, prompt, fast, false, progress, cancel)
+    }
+
+    /// `translate`: Whisper одразу перекладає мовлення англійською (лише англійською; моделі turbo цього не вчили).
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_ex(&self, pcm: &[f32], lang: Option<&str>, prompt: &str, fast: bool, translate: bool,
+                  progress: &(dyn Fn(f32) + Sync), cancel: &AtomicBool) -> Result<(Vec<Segment>, String), String> {
         use whisper_rs::{FullParams, SamplingStrategy};
         let mut state = self.ctx.create_state().map_err(|e| format!("Whisper: {e}"))?;
         // для живого запису жадібне декодування: удвічі-втричі швидше за пошук променем
@@ -250,7 +257,7 @@ impl Session {
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16) as i32;
         params.set_n_threads(threads);
         params.set_language(Some(lang.unwrap_or("auto")));
-        params.set_translate(false);
+        params.set_translate(translate);
         params.set_no_context(fast);
         params.set_print_special(false);
         params.set_print_progress(false);
@@ -293,12 +300,22 @@ impl Session {
                -> Result<(Vec<Segment>, String), String> {
         Err(crate::i18n::t("whisper.unavailable").into())
     }
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_ex(&self, _: &[f32], _: Option<&str>, _: &str, _: bool, _: bool, _: &(dyn Fn(f32) + Sync), _: &AtomicBool)
+                  -> Result<(Vec<Segment>, String), String> {
+        Err(crate::i18n::t("whisper.unavailable").into())
+    }
 }
 
 /// Розпізнає увесь сигнал (завантажує модель на один раз).
-pub fn transcribe(model: &std::path::Path, pcm: &[f32], lang: Option<&str>, prompt: &str,
+pub fn transcribe(model: &std::path::Path, pcm: &[f32], lang: Option<&str>, prompt: &str, translate: bool,
                   progress: &(dyn Fn(f32) + Sync), cancel: &AtomicBool) -> Result<(Vec<Segment>, String), String> {
-    Session::load(model)?.run(pcm, lang, prompt, false, progress, cancel)
+    Session::load(model)?.run_ex(pcm, lang, prompt, false, translate, progress, cancel)
+}
+
+/// Моделі turbo не навчали перекладу: з ними прапорець перекладу дає непередбачуваний результат.
+pub fn can_translate(model: &str) -> bool {
+    !model.contains("turbo") && !model.ends_with(".en") && !model.contains(".en-")
 }
 
 /// Зводить репліки двох каналів (співрозмовники й я) в один хронологічний транскрипт.
@@ -363,7 +380,7 @@ mod live {
         let mut r = hound::WavReader::open(w).unwrap();
         let pcm: Vec<f32> = r.samples::<i16>().map(|s| s.unwrap() as f32 / 32768.0).collect();
         let cancel = std::sync::atomic::AtomicBool::new(false);
-        let res = super::transcribe(std::path::Path::new(&m), &pcm, None, "", &|_| {}, &cancel);
+        let res = super::transcribe(std::path::Path::new(&m), &pcm, None, "", false, &|_| {}, &cancel);
         println!("{res:?}");
     }
 }

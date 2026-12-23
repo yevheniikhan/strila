@@ -48,7 +48,7 @@ jobs:
       - name: Build tests
         shell: pwsh
         run: |
-          cargo test --release --locked --features stems --no-run --message-format=json |
+          cargo test --release --locked --features stems,parakeet --no-run --message-format=json |
             ForEach-Object { try { ($_ | ConvertFrom-Json).executable } catch {} } |
             Where-Object { $_ } | Set-Content test-exes.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -64,10 +64,10 @@ jobs:
           $dlls | Select-Object Name, Length
 
       - name: Test
-        run: cargo test --release --locked --features stems
+        run: cargo test --release --locked --features stems,parakeet
 
       - name: Build
-        run: cargo build --release --locked --features stems
+        run: cargo build --release --locked --features stems,parakeet
 
       - name: Package
         shell: pwsh

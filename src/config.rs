@@ -74,6 +74,8 @@ pub struct Settings {
     pub hints_files: Vec<String>,
     pub hints_x: f32,
     pub hints_y: f32,
+    /// обрані моделі OpenRouter, що з'являються у виборі моделей етапів
+    pub openrouter_favs: Vec<String>,
     /// ділитися живим транскриптом із MCP-сервером strila-mcp (локальний файл знімка)
     pub mcp_live: bool,
     pub dark_theme: bool,
@@ -163,6 +165,10 @@ pub struct Settings {
     /// розпізнавання: «gemini» або «whisper» (локально)
     pub trn_engine: String,
     pub trn_whisper_model: String,
+    /// Whisper перекладає мовлення англійською під час розпізнавання
+    pub trn_whisper_translate: bool,
+    /// локальна модель розпізнавання: whisper або parakeet (NVIDIA)
+    pub trn_local_asr: String,
     // запис нарад без перекладу
     /// звідки брати співрозмовників: «system» (звук ПК, крім STRILA), «loopback» або «device»
     pub meet_source: String,
@@ -414,6 +420,7 @@ impl Default for Settings {
             hints_files: vec![],
             hints_x: -1.0,
             hints_y: -1.0,
+            openrouter_favs: vec!["qwen/qwen4-35b-a3b".into(), "mistralai/mistral-5-flash".into()],
             mcp_live: true,
             dark_theme: true,
             pill_enabled: true,
@@ -479,6 +486,8 @@ impl Default for Settings {
             trn_bg_separate: true,
             trn_engine: "gemini".into(),
             trn_whisper_model: crate::whisper::DEFAULT_MODEL.into(),
+            trn_whisper_translate: false,
+            trn_local_asr: "whisper".into(),
             meet_source: if cfg!(windows) { "system".into() } else { "loopback".into() },
             meet_device: DEV_DEFAULT.into(),
             meet_mic: DEV_DEFAULT.into(),
@@ -753,6 +762,9 @@ impl Settings {
         self.pass_bg = self.pass_bg.clamp(0.0, 1.5);
         if !["off", "speech", "always"].contains(&self.sys_duck_mode.as_str()) {
             self.sys_duck_mode = "speech".into();
+        }
+        if !["whisper", "parakeet"].contains(&self.trn_local_asr.as_str()) {
+            self.trn_local_asr = "whisper".into();
         }
         if !["gemini", "whisper"].contains(&self.trn_engine.as_str()) {
             self.trn_engine = "gemini".into();

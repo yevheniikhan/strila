@@ -63,6 +63,9 @@ pub struct PresetModels {
     pub tts: String,
     #[serde(default)]
     pub llm: String,
+    /// модель підсумків
+    #[serde(default)]
+    pub text: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -71,6 +74,27 @@ pub struct LocalModels {
     pub llm: Vec<String>,
     #[serde(default)]
     pub tts: Vec<String>,
+    /// рекомендовані локальні моделі Ollama для сторінки «Локальні моделі»
+    #[serde(default)]
+    pub picks: Vec<LocalPick>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct LocalPick {
+    /// назва в Ollama (або hf.co/… для моделей з Hugging Face)
+    pub id: String,
+    /// translate, edit, summary, glossary, hints
+    #[serde(default)]
+    pub tasks: Vec<String>,
+    /// розмір завантаження, ГБ (0: невідомо)
+    #[serde(default)]
+    pub size_gb: f32,
+    #[serde(default)]
+    pub vendor: String,
+    #[serde(default)]
+    pub note_uk: String,
+    #[serde(default)]
+    pub note_en: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

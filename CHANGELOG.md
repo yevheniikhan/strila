@@ -11,6 +11,32 @@ All notable changes to STRILA are documented here. The format follows
   (`docs/media/strila-overview-en.mp4`, `…-uk.mp4`) with short teasers, and a social preview image.
 
 ### Added
+- **Models page** (Settings → Models): every model STRILA uses in one place.
+  - **Ollama**: server status and version, installed models with size and the steps that use them, download, update
+    (a fresh pull fetches only changed layers) and delete with progress and cancel, any model by name including
+    `hf.co/…` GGUF repositories. "Use for…" assigns a model to translation, editing, glossary, summaries, voice casting
+    or hints.
+  - **Recommended local models** by task, checked against the Ollama library in December 2026: TranslateGemma 4B/12B/27B
+    (translation only, 55 languages), Gemma 4 12B/26B/31B, Qwen 3.5 4B/9B, Qwen 3.8 27B, Qwen 4 35B-A3B (needs Ollama
+    0.40.21+), NVIDIA Nemotron 3.5 Bolt E4B, Nemotron 3.5 Lightning 30B and Nemotron 3 Nano 4B, MamayLM (Gemma 3 12B tuned
+    for Ukrainian).
+  - **OpenRouter**: one key for hundreds of cloud models, kept in the system store; the key check shows the credit left;
+    the catalogue loads with prices, favourites appear in every model picker; web search for editing and hints runs as
+    the `openrouter:web_search` server tool.
+  - Whisper models, local voices and HT-Demucs moved here as well.
+- **Local and OpenRouter models in every text step.** A model name decides where the request goes: `local/<name>` goes to
+  Ollama (native API with thinking turned off and a context window sized to the text, or any OpenAI-compatible server
+  such as llama.cpp and LM Studio), `openrouter/<id>` goes to OpenRouter. Qwen, Gemma or Nemotron can now edit,
+  build glossaries, write summaries and hints; the Local tier uses Gemma 4 12B for these steps, so it no longer drops
+  editing, glossaries and summaries. Local models cost nothing in the estimate.
+- **NVIDIA Parakeet TDT 0.6B v3** as a second local recogniser next to Whisper: 25 European languages including
+  Ukrainian, automatic language detection, punctuation and timestamps; the int8 model (about 670 MB) downloads from
+  Hugging Face with SHA-256 checks. Official builds include it (`--features parakeet`).
+- **Whisper translates to English** while it listens (option under the local engine and in the recognition node).
+  Turbo and English-only models were not trained for this, so STRILA warns and leaves the text untranslated with them.
+- **Ready glossaries in scenarios.** The glossary node picks any glossary from the library or one built from an
+  earlier recording, or imports a TXT, DeepL CSV or TSV file into the library. The ready glossary applies even when the
+  automatic glossary step is off; with the step on, new terms are added to it.
 - **Smart hints** (new sidebar page and a window on top of everything): while people talk, STRILA rereads the latest
   lines in the background, finds terms, acronyms and names of models, standards or organisations, checks them with
   Google Search and writes short notes; passages from files and folders you add (DOCX, PPTX, XLSX, text, PDF with
