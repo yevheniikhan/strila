@@ -5,10 +5,7 @@ All notable changes to STRILA are documented here. The format follows
 
 ## [Unreleased]
 
-### Changed
-- **New README in English and Ukrainian** (`README.md`, `README.uk.md`): what STRILA does, screenshots of the current
-  interface, install steps, shortcuts and common questions; new 70-second overview videos in both languages
-  (`docs/media/strila-overview-en.mp4`, `…-uk.mp4`) with short teasers, and a social preview image.
+## [0.9.3-beta] - 2026-12-23
 
 ### Added
 - **Models page** (Settings → Models): every model STRILA uses in one place.
@@ -42,8 +39,13 @@ All notable changes to STRILA are documented here. The format follows
   Google Search and writes short notes; passages from files and folders you add (DOCX, PPTX, XLSX, text, PDF with
   pdftotext) are used when they relate to what was said. Hints can be pinned, copied or dismissed; the page shows the
   cost of the requests.
+- Demo modes for recording videos and screenshots: `STRILA_DEMO_LIVE=<seconds>` plays a fictional meeting word by word,
+  `STRILA_DEMO_WF=anim` runs the video steps one after another.
 
 ### Changed
+- **New README in English and Ukrainian** (`README.md`, `README.uk.md`): what STRILA does, screenshots of the current
+  interface, install steps, shortcuts and common questions; new 70-second overview videos in both languages
+  (`docs/media/strila-overview-en.mp4`, `…-uk.mp4`) with short teasers, and a social preview image.
 - **Window buttons in the Windows style** at the top right of the window: minimise, maximise or restore, close. Under
   the cursor the background fades in (red for close) and the glyph moves: the dash lengthens, the square grows a little,
   the cross turns a quarter turn. macOS keeps its own buttons.
@@ -55,10 +57,6 @@ All notable changes to STRILA are documented here. The format follows
 - **The pill and other small windows no longer sit on a black rectangle.** Transparency is set for all windows at once,
   and the main window did not ask for it, so the pill, captions and hints were drawn on black on Windows.
 - The scenario cards no longer jump between one and two rows when the page width changes by a pixel.
-
-### Added
-- Demo modes for recording videos and screenshots: `STRILA_DEMO_LIVE=<seconds>` plays a fictional meeting word by word,
-  `STRILA_DEMO_WF=anim` runs the video steps one after another.
 
 ## [0.9.2-beta] - 2026-12-23
 
