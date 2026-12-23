@@ -3,7 +3,7 @@
 All notable changes to STRILA are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.9.2-beta] - 2026-12-23
 
 ### Fixed
 - **Pill buttons work again**: the drag area lay over the buttons and took their clicks, and the hover label moved the pill under the cursor. Cards above the pill are centred and shown one at a time.
