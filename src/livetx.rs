@@ -394,7 +394,7 @@ async fn channel_loop(ch: usize, endpoint: Arc<dyn Fn(&str) -> Result<Endpoint, 
                             let _ = sink.send(Message::Text(m)).await;
                         }
                         let _ = sink.send(Message::Text(json!({"realtimeInput": {"audioStreamEnd": true}}).to_string())).await;
-                        end_deadline = Some(Instant::now() + Duration::from_secs(5));
+                        end_deadline = Some(Instant::now() + Duration::from_secs(3));
                     }
                     if end_deadline.is_some_and(|d| Instant::now() > d) {
                         let _ = sink.send(Message::Close(None)).await;

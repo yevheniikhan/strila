@@ -72,7 +72,7 @@ fn seg_line(tr: &Transcript, i: usize, with_dur: bool) -> String {
 /// Переклад транскрипту частинами. Див. [`translate_cached`].
 #[allow(clippy::too_many_arguments)]
 pub fn translate(client: &Client, o: &Opts, tr: &Transcript, src: &str, tgt: &str, instruction: &str, context: &str,
-                 for_dubbing: bool, review: bool, progress: &(dyn Fn(usize, usize) + Sync), cancel: &AtomicBool)
+                 for_dubbing: bool, review: u32, progress: &(dyn Fn(usize, usize) + Sync), cancel: &AtomicBool)
                  -> Result<(Transcript, (u64, u64)), ApiError> {
     translate_cached(client, o, tr, src, tgt, instruction, context, for_dubbing, review, None, progress, cancel)
         .map(|r| (r.transcript, r.used))
@@ -94,10 +94,15 @@ const PARALLEL: usize = 6;
 /// Розмір частини в символах: менші частини рідше впираються в ліміт відповіді й швидше повторюються.
 const CHUNK_CHARS: usize = 6_000;
 
-fn chunk_key(o: &Opts, tr: &Transcript, a: usize, b: usize, src: &str, tgt: &str, instruction: &str, context: &str, for_dubbing: bool, review: bool) -> String {
+fn chunk_key(o: &Opts, tr: &Transcript, a: usize, b: usize, src: &str, tgt: &str, instruction: &str, context: &str, for_dubbing: bool, review: u32) -> String {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (&o.model, &o.thinking, src, tgt, instruction, context, for_dubbing, review).hash(&mut h);
+    // один прохід редактора хешується як раніше (bool), щоб готові частини з попередніх версій лишались чинними
+    if review <= 1 {
+        (&o.model, &o.thinking, src, tgt, instruction, context, for_dubbing, review == 1).hash(&mut h);
+    } else {
+        (&o.model, &o.thinking, src, tgt, instruction, context, for_dubbing, true, review).hash(&mut h);
+    }
     for s in &tr.segments[a..b] {
         (&s.text, (s.end - s.start).to_bits()).hash(&mut h);
     }
@@ -112,7 +117,7 @@ fn chunk_key(o: &Opts, tr: &Transcript, a: usize, b: usize, src: &str, tgt: &str
 /// - З `cache` готові частини зберігаються в теку і беруться звідти під час повторного запуску.
 #[allow(clippy::too_many_arguments)]
 pub fn translate_cached(client: &Client, o: &Opts, tr: &Transcript, src: &str, tgt: &str, instruction: &str, context: &str,
-                        for_dubbing: bool, review: bool, cache: Option<&Path>, progress: &(dyn Fn(usize, usize) + Sync), cancel: &AtomicBool)
+                        for_dubbing: bool, review: u32, cache: Option<&Path>, progress: &(dyn Fn(usize, usize) + Sync), cancel: &AtomicBool)
                         -> Result<Translated, ApiError> {
     let mut out = tr.clone();
     out.language = tgt.to_string();
@@ -223,7 +228,9 @@ Keep each translation speakable within roughly that time: prefer concise natural
                     missing.fetch_add(1, Ordering::Relaxed);
                     tr.segments[i].text.clone()
                 })).collect();
-                if review && !cancel.load(Ordering::Relaxed) {
+                // редактура: кожен прохід бере попередній результат як чернетку
+                for _pass in 0..review {
+                    if cancel.load(Ordering::Relaxed) { break; }
                     let mut q = String::new();
                     let _ = writeln!(q, "Source language: {}. Target language: {}.\n", lang_name(src), lang_name(tgt));
                     if !instruction.trim().is_empty() {
@@ -295,6 +302,79 @@ pub struct DubOpts {
     pub group_chars: usize,
     /// озвучення живим перекладом (engine = «live»)
     pub live: Option<crate::livedub::LiveDubCfg>,
+    /// запитів озвучки за хвилину на модель (0: без обмеження); Tier 1 Google дає 10
+    pub rpm: u32,
+    /// запитів на день на модель (добовий ліміт проєкту; на Tier 1 це 100)
+    pub rpd: u32,
+    /// добовий ліміт вичерпано, а користувач обрав «завершити з тишею»: зводимо доріжку з тим, що є
+    pub give_up_quota: bool,
+}
+
+// ------------------------------------------------------------------ добовий облік запитів озвучки
+
+/// Мітка, з якої починається помилка «вичерпано добовий ліміт усіх моделей озвучки».
+pub const QUOTA_ERR: &str = "[tts-daily-quota] ";
+
+/// Зміщення тихоокеанського часу (з переходом на літній час), бо добові ліміти Google скидаються опівночі PT.
+fn pt_offset(utc: chrono::DateTime<chrono::Utc>) -> chrono::FixedOffset {
+    use chrono::{Datelike, NaiveDate, TimeZone, Weekday};
+    let y = utc.year();
+    let nth_sunday = |m: u32, n: u32| -> NaiveDate {
+        let first = NaiveDate::from_ymd_opt(y, m, 1).unwrap();
+        let shift = (7 - first.weekday().num_days_from_sunday()) % 7;
+        first + chrono::Duration::days((shift + 7 * (n - 1)) as i64)
+    };
+    let _ = Weekday::Sun;
+    // літній час: з 2:00 PST другої неділі березня до 2:00 PDT першої неділі листопада
+    let start = chrono::Utc.from_utc_datetime(&nth_sunday(3, 2).and_hms_opt(10, 0, 0).unwrap());
+    let end = chrono::Utc.from_utc_datetime(&nth_sunday(11, 1).and_hms_opt(9, 0, 0).unwrap());
+    let h = if utc >= start && utc < end { -7 } else { -8 };
+    chrono::FixedOffset::east_opt(h * 3600).unwrap()
+}
+
+/// Поточна «доба Google» (дата за тихоокеанським часом) і коли вона закінчиться (місцевий час).
+pub fn quota_day() -> (String, chrono::DateTime<chrono::Local>) {
+    let now = chrono::Utc::now();
+    let pt = now.with_timezone(&pt_offset(now));
+    let next = (pt.date_naive() + chrono::Duration::days(1)).and_hms_opt(0, 0, 0).unwrap();
+    let reset = next.and_local_timezone(pt_offset(now)).single().map(|d| d.with_timezone(&chrono::Local)).unwrap_or_else(chrono::Local::now);
+    (pt.format("%Y-%m-%d").to_string(), reset)
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct TtsUsage {
+    pub day: String,
+    #[serde(default)]
+    pub used: std::collections::BTreeMap<String, u32>,
+    #[serde(default)]
+    pub exhausted: Vec<String>,
+}
+
+fn usage_path() -> PathBuf { crate::config::app_dir().join("tts_usage.json") }
+static USAGE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Облік запитів озвучки за поточну добу Google (між запусками програми).
+pub fn tts_usage() -> TtsUsage {
+    let day = quota_day().0;
+    let u: TtsUsage = std::fs::read(usage_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    if u.day == day { u } else { TtsUsage { day, ..Default::default() } }
+}
+
+fn usage_update(f: impl FnOnce(&mut TtsUsage)) {
+    let _g = USAGE_LOCK.lock().unwrap();
+    let mut u = tts_usage();
+    f(&mut u);
+    let _ = std::fs::create_dir_all(crate::config::app_dir());
+    let _ = std::fs::write(usage_path(), serde_json::to_vec(&u).unwrap_or_default());
+}
+
+/// Чи є в тексті щось, що можна вимовити (літери чи цифри), а не лише розділові знаки й позначки.
+pub fn speakable(text: &str) -> bool {
+    let t = text.trim();
+    // «[music]», «(applause)», «♪»: позначки звуків, а не мовлення
+    let inner = t.trim_start_matches(['[', '(']).trim_end_matches([']', ')']);
+    let is_tag = (t.starts_with('[') && t.ends_with(']')) || (t.starts_with('(') && t.ends_with(')'));
+    t.chars().any(|c| c.is_alphanumeric()) && !(is_tag && inner.split_whitespace().count() <= 3)
 }
 
 fn atempo(samples: &[i16], ratio: f32, tmp: &Path) -> Option<Vec<i16>> {
@@ -393,7 +473,11 @@ fn speak(client: &Client, o: &DubOpts, text: &str, voice: &str, tmp: &Path, canc
                 return Ok(pcm);
             }
             Ok(_) => last = "empty audio".into(),
-            Err(e) => last = e,
+            Err(e) => {
+                // добовий ліміт: повтор того самого запиту лише витратив би час
+                if crate::genai::is_daily_quota(&e) { return Err(e); }
+                last = e
+            }
         }
         std::thread::sleep(std::time::Duration::from_secs(2 + 3 * attempt as u64));
     }
@@ -511,7 +595,8 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
     {
         let mut st = state.lock().unwrap();
         for i in 0..n {
-            if texts[i].is_empty() {
+            if texts[i].is_empty() || !speakable(texts[i]) {
+                // нічого вимовляти (пауза, «[музика]»): тиша тут задумана, це не збій
                 st[i] = Some(Ok(0));
             } else if let Ok(b) = std::fs::read(cache_file(o, texts[i], &voices[i], tmp)) {
                 if !b.is_empty() {
@@ -521,6 +606,64 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
             }
         }
     }
+
+    // ---- добовий бюджет запитів: моделі, вичерпані сьогодні, одразу пропускаємо, а групи робимо такими,
+    // щоб завдання вмістилося в залишок (на Tier 1 це 100 запитів на модель на добу)
+    let cloud = !matches!(o.engine.as_str(), "local" | "live");
+    let mut group_chars = o.group_chars;
+    let mut voices = voices;
+    let mut skip_runs = false;
+    if cloud {
+        let u = tts_usage();
+        let mut ex = exhausted.lock().unwrap();
+        for m in &u.exhausted { if !ex.contains(m) { ex.push(m.clone()); } }
+        let avail: Vec<&str> = crate::genai::TTS_MODELS.iter().copied().chain(std::iter::once(o.tts_model.as_str()))
+            .filter(|m| !ex.iter().any(|x| x == m)).collect();
+        let pending: Vec<usize> = { let st = state.lock().unwrap(); (0..n).filter(|&i| st[i].is_none()).collect() };
+        if !pending.is_empty() {
+            let first = match avail.first() {
+                Some(f) => *f,
+                None => {
+                    let (_, reset) = quota_day();
+                    let e = format!("{QUOTA_ERR}{}", crate::i18n::tf("dub.daily_quota", &[&ex.join(", "), &reset.format("%H:%M").to_string()]));
+                    if !o.give_up_quota { return Err(e); }
+                    *fatal.lock().unwrap() = Some(e);
+                    skip_runs = true;
+                    o.tts_model.as_str()
+                }
+            };
+            if ex.contains(&o.tts_model) {
+                switched.lock().unwrap().push(crate::i18n::tf("dub.model_switch", &[&o.tts_model, &first]));
+                *model.lock().unwrap() = first.to_string();
+            }
+            let rpd = if o.rpd == 0 { u32::MAX } else { o.rpd };
+            let mut seen = std::collections::HashSet::new();
+            let left: u64 = avail.iter().filter(|m| seen.insert(**m))
+                .map(|m| rpd.saturating_sub(*u.used.get(*m).unwrap_or(&0)) as u64).sum();
+            let need = |gc: usize, v: &[String]| if gc > 0 { group_phrases(&texts, v, &pending, gc).len() as u64 } else { pending.len() as u64 };
+            if group_chars > 0 && need(group_chars, &voices) > left {
+                for gc in [4500, 6000] {
+                    group_chars = gc;
+                    if need(gc, &voices) <= left { break; }
+                }
+            }
+            if need(group_chars.max(1), &voices) > left && voices.iter().any(|v| *v != voices[0]) {
+                // і так не вміщається: усі мовці одним голосом, тоді групи не рвуться на зміні мовця
+                let one = vec![o.voice.clone(); n];
+                if need(group_chars.max(3000), &one) < need(group_chars.max(1), &voices) {
+                    voices = one;
+                    group_chars = group_chars.max(3000);
+                    switched.lock().unwrap().push(crate::i18n::t("dub.one_voice").to_string());
+                }
+            }
+            log::info!("tts: {} phrases, ~{} requests, {} left today ({})", pending.len(), need(group_chars.max(1), &voices), left, avail.join(", "));
+        }
+    }
+    let voices = voices;
+    // рівномірний темп запитів (за хвилину), щоб не ловити «забагато запитів» вісьмома потоками одразу
+    let slot: Mutex<Instant> = Mutex::new(Instant::now());
+    let gap = if cloud && o.rpm > 0 { std::time::Duration::from_millis(60_000 / o.rpm as u64 + 200) } else { std::time::Duration::ZERO };
+    let threads = if cloud && o.rpm > 0 { threads.min(4) } else { threads };
 
     // один прохід пулу потоків: одиниця роботи це група сусідніх фраз (або одна фраза)
     let run = |todo: &[usize], threads: usize, group_chars: usize| {
@@ -543,7 +686,20 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
                     let joined = g.iter().map(|&i| texts[i]).collect::<Vec<_>>().join("\n");
                     let mut oc = o.clone();
                     oc.tts_model = model.lock().unwrap().clone();
-                    match speak(client, &oc, &joined, &voices[g[0]], tmp, cancel) {
+                    if !gap.is_zero() {
+                        let at = {
+                            let mut sl = slot.lock().unwrap();
+                            let at = (*sl).max(Instant::now());
+                            *sl = at + gap;
+                            at
+                        };
+                        while Instant::now() < at && !cancel.load(Ordering::Relaxed) {
+                            std::thread::sleep(at.saturating_duration_since(Instant::now()).min(std::time::Duration::from_millis(300)));
+                        }
+                    }
+                    let res = speak(client, &oc, &joined, &voices[g[0]], tmp, cancel);
+                    if cloud && res.is_ok() { usage_update(|u| *u.used.entry(oc.tts_model.clone()).or_default() += 1); }
+                    match res {
                         Ok(pcm) => {
                             let parts = if g.len() == 1 { vec![pcm] }
                                 else { split_by_silence(&pcm, &g.iter().map(|&i| texts[i].chars().count()).collect::<Vec<_>>()) };
@@ -558,6 +714,8 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
                             if crate::genai::is_daily_quota(&e) && o.engine != "local" {
                                 let mut ex = exhausted.lock().unwrap();
                                 if !ex.contains(&oc.tts_model) { ex.push(oc.tts_model.clone()); }
+                                let m = oc.tts_model.clone();
+                                usage_update(|u| if !u.exhausted.contains(&m) { u.exhausted.push(m) });
                                 let mut cur = model.lock().unwrap();
                                 if *cur == oc.tts_model {
                                     match crate::genai::TTS_MODELS.iter().find(|m| !ex.iter().any(|x| x == *m)) {
@@ -567,7 +725,8 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
                                             *cur = m.to_string();
                                         }
                                         None => {
-                                            *fatal.lock().unwrap() = Some(crate::i18n::tf("dub.daily_quota", &[&ex.join(", "), &short_reason(&e)]));
+                                            let (_, reset) = quota_day();
+                                            *fatal.lock().unwrap() = Some(format!("{QUOTA_ERR}{}", crate::i18n::tf("dub.daily_quota", &[&ex.join(", "), &reset.format("%H:%M").to_string()])));
                                         }
                                     }
                                 }
@@ -601,10 +760,11 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
 
     // 1) усе, чого ще немає, паралельно
     let todo: Vec<usize> = { let st = state.lock().unwrap(); (0..n).filter(|&i| st[i].is_none()).collect() };
-    run(&todo, threads, o.group_chars);
-    if let Some(e) = fatal.lock().unwrap().clone() { return Err(e); }
+    let quota_ok = |e: &str| o.give_up_quota && e.starts_with(QUOTA_ERR);
+    if !skip_runs { run(&todo, threads, group_chars); }
+    if let Some(e) = fatal.lock().unwrap().clone() { if !quota_ok(&e) { return Err(e); } skip_runs = true; }
     // 2) повтор тих, що не вдалися: після паузи, меншою кількістю потоків
-    for round in 0..2 {
+    for round in 0..(if skip_runs { 0 } else { 2 }) {
         if cancel.load(Ordering::Relaxed) { return Err(crate::i18n::t("trn.cancelled").into()); }
         let failed: Vec<usize> = state.lock().unwrap().iter().enumerate()
             .filter(|(_, x)| matches!(x, Some(Err(_)))).map(|(i, _)| i).collect();
@@ -612,10 +772,10 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
         log::info!("tts: retrying {} phrases (round {})", failed.len(), round + 1);
         std::thread::sleep(std::time::Duration::from_secs(5 + 10 * round as u64));
         // повтор меншими групами: так одна невдала відповідь зачіпає менше фраз
-        run(&failed, (threads / 2).max(1), o.group_chars / 3);
+        run(&failed, (threads / 2).max(1), group_chars / 3);
     }
     if cancel.load(Ordering::Relaxed) { return Err(crate::i18n::t("trn.cancelled").into()); }
-    if let Some(e) = fatal.lock().unwrap().clone() { return Err(e); }
+    if let Some(e) = fatal.lock().unwrap().clone() { if !quota_ok(&e) { return Err(e); } }
     let st = state.into_inner().unwrap();
     // найчастіша причина збою
     let mut reasons: Vec<(String, usize)> = vec![];
@@ -624,7 +784,7 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
     }
     reasons.sort_by(|a, b| b.1.cmp(&a.1));
     let failed = st.iter().filter(|x| !matches!(x, Some(Ok(_)))).count();
-    if failed * 2 > n && n > 4 {
+    if failed * 2 > n && n > 4 && !o.give_up_quota {
         return Err(reasons.first().map(|r| r.0.clone()).unwrap_or_else(|| "speech synthesis failed".into()));
     }
     let mut reason = reasons.first().map(|r| r.0.clone()).unwrap_or_default();
@@ -820,6 +980,24 @@ mod tests {
     fn seg(s: f64, e: f64) -> Segment { Segment { start: s, end: e, speaker: String::new(), text: "x".into() } }
 
     #[test]
+    fn speakable_text_and_quota_day() {
+        assert!(speakable("Hello there"));
+        assert!(speakable("42"));
+        assert!(!speakable("..."));
+        assert!(!speakable("[music]"));
+        assert!(!speakable("(applause)"));
+        assert!(speakable("(laughs) but seriously, folks"));
+        let (day, reset) = quota_day();
+        assert_eq!(day.len(), 10);
+        let left = reset - chrono::Local::now();
+        assert!(left > chrono::Duration::zero() && left <= chrono::Duration::hours(24), "{left:?}");
+        // зима: PST (UTC−8), літо: PDT (UTC−7)
+        use chrono::TimeZone;
+        assert_eq!(pt_offset(chrono::Utc.with_ymd_and_hms(2026, 12, 23, 12, 0, 0).unwrap()).local_minus_utc(), -8 * 3600);
+        assert_eq!(pt_offset(chrono::Utc.with_ymd_and_hms(2026, 7, 1, 12, 0, 0).unwrap()).local_minus_utc(), -7 * 3600);
+    }
+
+    #[test]
     fn groups_neighbours_of_one_voice_and_splits_at_pauses() {
         let texts = ["Перша фраза.", "Друга.", "Третя фраза тут.", "Четверта."];
         let voices: Vec<String> = vec!["A".into(), "A".into(), "B".into(), "B".into()];
@@ -941,7 +1119,7 @@ mod tests {
         let o = Opts { model: "m".into(), thinking: "high".into(), search: false };
         let cache = std::env::temp_dir().join(format!("strila_trcache_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&cache);
-        let r = translate_cached(&client, &o, &tr, "en", "uk", "", "", true, false, Some(&cache), &|_, _| {}, &AtomicBool::new(false)).unwrap();
+        let r = translate_cached(&client, &o, &tr, "en", "uk", "", "", true, 0, Some(&cache), &|_, _| {}, &AtomicBool::new(false)).unwrap();
         assert_eq!(r.missing, 0);
         assert_eq!(r.cached, 0);
         for (i, s) in r.transcript.segments.iter().enumerate() {
@@ -949,7 +1127,7 @@ mod tests {
         }
         let first = calls.load(Ordering::SeqCst);
         // повторний запуск бере всі частини з кешу, без запитів
-        let r2 = translate_cached(&client, &o, &tr, "en", "uk", "", "", true, false, Some(&cache), &|_, _| {}, &AtomicBool::new(false)).unwrap();
+        let r2 = translate_cached(&client, &o, &tr, "en", "uk", "", "", true, 0, Some(&cache), &|_, _| {}, &AtomicBool::new(false)).unwrap();
         assert_eq!(r2.cached, chunks(&tr, CHUNK_CHARS).len());
         assert_eq!(calls.load(Ordering::SeqCst), first);
         assert_eq!(r2.transcript.segments[7].text, "переклад 7");

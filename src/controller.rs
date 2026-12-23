@@ -90,6 +90,11 @@ impl Controller {
         self.running.load(Ordering::Relaxed)
     }
 
+    /// «Стоп» натиснуто, сесія дописує останні фрази.
+    pub fn is_stopping(&self) -> bool {
+        self.running.load(Ordering::Relaxed) && self.stop.load(Ordering::Relaxed)
+    }
+
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
     }
@@ -619,8 +624,11 @@ impl Session {
         }
         // ---------- завершення
         self.stop.store(true, Ordering::Relaxed);
+        // «Стоп» має звучати одразу: черга перекладеного мовлення обривається, а останні фрази
+        // ще дописуються в текст у фоні
+        for p in &players { p.clear(); }
         if !eng_done {
-            let _ = tokio::time::timeout(Duration::from_secs(8), &mut eng_task).await;
+            let _ = tokio::time::timeout(Duration::from_secs(4), &mut eng_task).await;
         }
         drop(input);
         // останні фрази окремого розпізнавача оригіналу

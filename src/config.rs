@@ -130,6 +130,10 @@ pub struct Settings {
     pub trn_dub: bool,
     pub trn_target_lang: String,
     pub trn_review: bool,
+    /// скільки ще разів редактор проходить переклад після першої редактури (0: один прохід)
+    pub trn_review_extra: u32,
+    /// сценарій перекладу відео (scenario::SCENARIOS) або порожньо, якщо етапи змінено вручну
+    pub trn_scenario: String,
     pub trn_tts_model: String,
     pub trn_tts_voice: String,
     pub trn_speaker_voices: String,
@@ -137,6 +141,9 @@ pub struct Settings {
     pub trn_max_speed: f32,
     /// об'єднувати сусідні фрази в один запит озвучки (менше запитів: важливо при добовому ліміті)
     pub trn_tts_group: bool,
+    /// запитів озвучки за хвилину й на добу на модель (ліміти проєкту Google; Tier 1: 10 і 100)
+    pub trn_tts_rpm: u32,
+    pub trn_tts_rpd: u32,
     pub trn_bg_volume: f32,
     pub trn_bg_separate: bool,
     /// розпізнавання: «gemini» або «whisper» (локально)
@@ -435,12 +442,16 @@ impl Default for Settings {
             trn_dub: false,
             trn_target_lang: "uk".into(),
             trn_review: true,
+            trn_review_extra: 0,
+            trn_scenario: "dub".into(),
             trn_tts_model: "gemini-3.8-flash-tts".into(),
             trn_tts_voice: "Charon".into(),
             trn_speaker_voices: "Charon, Kore, Iapetus, Erinome".into(),
             trn_tts_style: "clear, calm, natural documentary narration".into(),
             trn_max_speed: 1.3,
             trn_tts_group: true,
+            trn_tts_rpm: 10,
+            trn_tts_rpd: 100,
             trn_bg_volume: 0.12,
             trn_bg_separate: true,
             trn_engine: "gemini".into(),

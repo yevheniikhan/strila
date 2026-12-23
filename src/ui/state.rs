@@ -230,6 +230,11 @@ impl Shared {
         self.ctrl.is_running() || self.ctrl_rev.is_running()
     }
 
+    /// Зупинка вже йде (дописуються останні фрази): кнопка показує «Завершую…» і не запускає нового.
+    pub fn is_stopping(&self) -> bool {
+        (self.ctrl.is_stopping() || !self.ctrl.is_running()) && (self.ctrl_rev.is_stopping() || !self.ctrl_rev.is_running()) && self.is_running()
+    }
+
     /// Перевірка перед стартом. Повертає текст помилки для користувача.
     fn precheck(&self, s: &Settings) -> Option<String> {
         match s.backend.as_str() {
@@ -698,6 +703,7 @@ impl Shared {
     }
 
     pub fn toggle_run(&self) {
+        if self.is_stopping() { return; }
         if self.is_running() { self.stop() } else { self.start() }
     }
 

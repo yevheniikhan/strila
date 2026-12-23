@@ -548,7 +548,8 @@ impl App {
                     _ => 0.0,
                 };
                 // спокійно: «Почати» – єдина акцентна кнопка; під час роботи – сіра «Стоп» з червоним квадратом і часом
-                let label = t(if active { "btn.stop" } else { "btn.start" }).to_string();
+                let stopping = self.sh.is_stopping();
+                let label = t(if stopping { "btn.stopping" } else if active { "btn.stop" } else { "btn.start" }).to_string();
                 let time = if active { fmt_hms(secs) } else { String::new() };
                 let lw = ui.painter().layout_no_wrap(label.clone(), semibold(12.5), Color32::WHITE).size().x;
                 let tw = if active { ui.painter().layout_no_wrap(time.clone(), mono(12.5), Color32::WHITE).size().x + 10.0 } else { 0.0 };

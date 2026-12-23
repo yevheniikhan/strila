@@ -210,6 +210,19 @@ impl App {
             }
             if s.trn_tts_engine == "gemini" {
                 row(ui, p, "", |ui| switch(ui, &mut s.trn_tts_group, t("trn.tts_group")).on_hover_text(t("trn.tts_group_tip")));
+                row(ui, p, t("trn.tts_limits"), |ui| {
+                    ui.add(egui::DragValue::new(&mut s.trn_tts_rpm).range(0..=1000).suffix(t("trn.per_min")));
+                    ui.add(egui::DragValue::new(&mut s.trn_tts_rpd).range(0..=100000).suffix(t("trn.per_day"))).on_hover_text(t("trn.tts_limits_tip"));
+                });
+                {
+                    let u = crate::dub::tts_usage();
+                    let (_, reset) = crate::dub::quota_day();
+                    let used: Vec<String> = crate::genai::TTS_MODELS.iter().map(|m| {
+                        let n = u.used.get(*m).copied().unwrap_or(0);
+                        if u.exhausted.iter().any(|x| x == m) { format!("{m}: {}", t("trn.tts_exhausted")) } else { format!("{m}: {n}/{}", s.trn_tts_rpd) }
+                    }).collect();
+                    hint(ui, p, &tf("trn.tts_usage", &[&used.join(" · "), &reset.format("%H:%M").to_string()]));
+                }
             }
             row(ui, p, "", |ui| ui.add_enabled(crate::stems::AVAILABLE, egui::Checkbox::new(&mut s.trn_bg_separate, t("trn.bg_separate"))));
             if !crate::stems::AVAILABLE {
@@ -454,7 +467,29 @@ impl App {
         }
         ui.add_space(4.0);
         ui.add(egui::ProgressBar::new(st.progress).desired_width(ui.available_width()).text(RichText::new(&st.stage).font(ui_font(11.5))));
-        if let Some(w) = &st.waiting {
+        if let Some(w) = st.waiting.as_ref().filter(|w| w.ends_with("_quota")) {
+            // добовий ліміт: завдання чекає скидання саме, можна продовжити раніше або завершити з тишею
+            let _ = w;
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(RichText::new(&st.waiting_note).font(ui_font(12.5)).color(p.warn)).wrap());
+            if let Some(until) = st.waiting_until {
+                let left = (until - chrono::Local::now()).num_minutes().max(0);
+                hint(ui, p, &tf("wf.quota_auto", &[&until.format("%H:%M").to_string(), &format!("{}:{:02}", left / 60, left % 60)]));
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs(20));
+            }
+            ui.horizontal(|ui| {
+                if button(ui, p, Some(Icon::Play), t("wf.quota_now"), 0, 0.0, 28.0).on_hover_text(t("wf.quota_now_tip")).clicked() {
+                    self.trn_job.resume.store(true, Ordering::Relaxed);
+                }
+                if button(ui, p, None, t("wf.quota_silent"), 0, 0.0, 28.0).on_hover_text(t("wf.quota_silent_tip")).clicked() {
+                    self.trn_job.state.lock().unwrap().give_up = true;
+                }
+                if button(ui, p, Some(Icon::Stop), t("trn.cancel"), 0, 0.0, 28.0).clicked() {
+                    self.trn_job.cancel.store(true, Ordering::Relaxed);
+                    self.trn_job.state.lock().unwrap().stage = t("trn.cancelling").into();
+                }
+            });
+        } else if let Some(w) = &st.waiting {
             ui.add_space(4.0);
             let msg = if w == "cost" { tf("wf.wait_cost", &[&format!("{:.2}", st.cost_estimate)]) } else { t("wf.wait_review").to_string() };
             ui.add(egui::Label::new(RichText::new(msg).font(ui_font(12.5)).color(p.warn)).wrap());
@@ -1057,6 +1092,7 @@ impl App {
             dub: s.trn_dub && s.trn_source != "dialogue",
             target_lang: s.trn_target_lang.clone(),
             review: s.trn_review,
+            review_extra: s.trn_review_extra.min(3),
             dub_opts: crate::dub::DubOpts {
                 tts_model: s.trn_tts_model.clone(),
                 voice: s.trn_tts_voice.clone(),
@@ -1064,6 +1100,9 @@ impl App {
                 style: s.trn_tts_style.clone(),
                 max_speed: s.trn_max_speed,
                 group_chars: if s.trn_tts_group { 3000 } else { 0 },
+                rpm: s.trn_tts_rpm,
+                rpd: s.trn_tts_rpd,
+                give_up_quota: false,
                 live: (s.trn_tts_engine == "live").then(|| {
                     let mut st = s.clone();
                     if !st.model.contains("translate") { st.model = crate::config::DEFAULT_MODEL.into(); }

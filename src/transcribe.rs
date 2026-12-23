@@ -212,6 +212,8 @@ pub struct JobSpec {
     pub dub: bool,
     pub target_lang: String,
     pub review: bool,
+    /// додаткові проходи редактора після першого
+    pub review_extra: u32,
     pub dub_opts: crate::dub::DubOpts,
     pub bg_volume: f32,
     pub keep_original_track: bool,
@@ -263,7 +265,7 @@ impl Default for JobSpec {
             timestamps: true, smart: false, vocabulary: vec![], context: String::new(), proofread: false, search: false,
             summary_short: false, summary_detailed: false, summary_lang: "uk".into(), text_model: String::new(),
             thinking: String::new(), pdf_engine: String::new(), keep_audio: true, translate: false, dub: false,
-            target_lang: "uk".into(), review: false, dub_opts: Default::default(), bg_volume: 0.2, keep_original_track: true,
+            target_lang: "uk".into(), review: false, review_extra: 0, dub_opts: Default::default(), bg_volume: 0.2, keep_original_track: true,
             bg_separate: false, profile: ProfileRef::default(), engine: "gemini".into(),
             whisper_model: crate::whisper::DEFAULT_MODEL.into(), meeting: false, folder: None,
             auto_glossary: false, gloss_model: "gemini-4-hydrogen".into(), gloss_search: false, gloss_pause: false,
@@ -349,6 +351,12 @@ pub struct JobState {
     pub waiting: Option<String>,
     /// файл, який варто відкрити під час очікування (глосарій)
     pub waiting_file: Option<PathBuf>,
+    /// пояснення до очікування (наприклад, коли скинеться добовий ліміт озвучки)
+    pub waiting_note: String,
+    /// коли очікування закінчиться саме (місцевий час, «ГГ:ХХ»)
+    pub waiting_until: Option<chrono::DateTime<chrono::Local>>,
+    /// користувач обрав «завершити з тишею» на місці неозвучених фраз
+    pub give_up: bool,
     /// орієнтовна вартість завдання, USD
     pub cost_estimate: f64,
     /// етап, що виконується зараз: туди йдуть записи журналу
@@ -449,6 +457,32 @@ impl Ctx<'_> {
         }
         self.step(id, crate::vtx::StepState::Done);
         Ok(())
+    }
+    /// Чекає скидання добового ліміту (і тоді продовжує сама) або рішення користувача.
+    /// Ok(true): продовжувати, Ok(false): завершити з тим, що є.
+    fn wait_until(&self, id: &str, note: String, until: chrono::DateTime<chrono::Local>) -> Result<bool, String> {
+        self.resume.store(false, Ordering::Relaxed);
+        self.step(id, crate::vtx::StepState::Waiting);
+        {
+            let mut g = self.st.lock().unwrap();
+            g.waiting = Some(format!("{id}_quota"));
+            g.waiting_note = note;
+            g.waiting_until = Some(until);
+            g.give_up = false;
+        }
+        let out = loop {
+            if self.cancel.load(Ordering::Relaxed) { break Err(crate::i18n::t("trn.cancelled").into()); }
+            if self.resume.swap(false, Ordering::Relaxed) || chrono::Local::now() >= until { break Ok(true); }
+            if self.st.lock().unwrap().give_up { break Ok(false); }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        };
+        let mut g = self.st.lock().unwrap();
+        g.waiting = None;
+        g.waiting_note.clear();
+        g.waiting_until = None;
+        drop(g);
+        self.step(id, crate::vtx::StepState::Running);
+        out
     }
     fn stage(&self, s: String, p: f32) {
         log::info!("transcribe: {s}");
@@ -1139,7 +1173,7 @@ fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
                     .map_err(|e| tf("wf.local_failed", &[&spec.local_llm_url, &e]))?
             } else {
                 let r = crate::dub::translate_cached(&client, &opts, &text_for_summary, &src, &tgt, &instruction, &context, spec.dub,
-                    spec.review, Some(&tmp.join("translate")), &prog, ctx.cancel)
+                    if spec.review { 1 + spec.review_extra } else { 0 }, Some(&tmp.join("translate")), &prog, ctx.cancel)
                     .map_err(|e| tf("wf.translate_failed", &[&e]))?;
                 ctx.tokens(r.used.0, r.used.1);
                 if r.cached > 0 {
@@ -1213,7 +1247,8 @@ fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
                             if bad > 0 { ctx.note(tf("wf.live_partial", &[&bad])); }
                             (d, 0, r)
                         }).map_err(|e| tf("wf.translate_failed", &[&e]))?
-                    } else { crate::dub::synthesize(&client, &dub_opts, &translated, &wav, &tmp.join("tts"),
+                    } else { let mut dub_opts = dub_opts.clone(); loop {
+                    let r = crate::dub::synthesize(&client, &dub_opts, &translated, &wav, &tmp.join("tts"),
                         &|i, _, bad| {
                             let msg = if bad > 0 { tf("trn.st_tts_nf", &[&i, &n, &bad]) } else { tf("trn.st_tts_n", &[&i, &n]) };
                             // у журнал етапу раз на 50 фраз, рядок стану й картка етапу щоразу
@@ -1221,7 +1256,22 @@ fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
                             else { ctx.stage_quiet(msg, 0.9 + 0.07 * i as f32 / n.max(1) as f32); }
                             ctx.step_progress("tts", i as f32 / n.max(1) as f32);
                             ctx.step_note("tts", if bad > 0 { format!("{i} / {n} · ✗ {bad}") } else { format!("{i} / {n}") });
-                        }, ctx.cancel).map_err(|e| if dub_opts.engine == "local" { tf("wf.local_failed", &[&dub_opts.local_url, &e]) } else { e })? };
+                        }, ctx.cancel);
+                    match r {
+                        // добовий ліміт усіх моделей: не здаємося, а чекаємо скидання й доозвучуємо решту
+                        // (озвучене вже в кеші); користувач може продовжити раніше чи завершити з тишею
+                        Err(e) if e.starts_with(crate::dub::QUOTA_ERR) && !dub_opts.give_up_quota => {
+                            let msg = e.trim_start_matches(crate::dub::QUOTA_ERR).to_string();
+                            ctx.note(msg.clone());
+                            let (_, reset) = crate::dub::quota_day();
+                            let until = reset + chrono::Duration::minutes(3);
+                            if !ctx.wait_until("tts", msg, until)? { dub_opts.give_up_quota = true; }
+                            ctx.stage(t("trn.st_tts").into(), 0.9);
+                        }
+                        r => break r.map_err(|e| if dub_opts.engine == "local" { tf("wf.local_failed", &[&dub_opts.local_url, &e]) }
+                                             else { e.trim_start_matches(crate::dub::QUOTA_ERR).to_string() })?,
+                    }
+                    } };
                     if tts_failed == 0 && !tts_reason.is_empty() {
                         ctx.note(tts_reason.clone());
                     }
