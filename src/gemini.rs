@@ -179,6 +179,61 @@ fn cloud_token(s: &Settings) -> Result<(String, String), EngineError> {
     Ok((tok, project))
 }
 
+/// Регіон для Live API: порожньо чи «global» означає us-central1 (Live API працює лише з регіональними адресами).
+pub fn live_location(loc: &str) -> String {
+    let l = loc.trim();
+    if l.is_empty() || l == "global" { "us-central1".into() } else { l.to_string() }
+}
+
+/// ID проєкту з того, що вставили: сам ID або посилання на консоль Google Cloud (…?project=ID).
+pub fn project_from_input(input: &str) -> String {
+    let t = input.trim();
+    if let Some(i) = t.find("project=") {
+        return t[i + 8..].split(['&', '#', '/']).next().unwrap_or("").trim().to_string();
+    }
+    t.trim_start_matches("projects/").split('/').next().unwrap_or("").to_string()
+}
+
+/// Перевірка підключення до Agent Platform: облікові дані, проєкт, API й права одним коротким запитом
+/// до текстової моделі. Повертає зрозумілий опис результату.
+pub fn check_agent_platform(s: &Settings, secrets: &Secrets, text_model: &str) -> Result<String, String> {
+    let ep = build_endpoint(s, secrets).map_err(|e| e.to_string())?;
+    let body = json!({"contents": [{"role": "user", "parts": [{"text": "Reply with the single word OK."}]}],
+                      "generationConfig": {"maxOutputTokens": 16}});
+    let url = if s.backend == BACKEND_VERTEX_EXPRESS {
+        format!("https://aiplatform.googleapis.com/v1/publishers/google/models/{text_model}:generateContent")
+    } else {
+        // з адреси Live беремо проєкт і регіон
+        let path = ep.model_path.split("/publishers/").next().unwrap_or("");
+        let loc = path.rsplit('/').next().unwrap_or("us-central1");
+        format!("https://{loc}-aiplatform.googleapis.com/v1/{path}/publishers/google/models/{text_model}:generateContent")
+    };
+    let mut req = crate::net::agent().post(&url);
+    for (k, v) in &ep.headers { req = req.set(k, v); }
+    match req.send_json(body) {
+        Ok(_) => Ok(crate::i18n::tf("conn.check_ok", &[&ep.label])),
+        Err(ureq::Error::Status(code, r)) => {
+            let text = r.into_string().unwrap_or_default();
+            let low = text.to_lowercase();
+            let hint = if low.contains("service_disabled") || low.contains("has not been used") || low.contains("is disabled") {
+                crate::i18n::t("conn.err_api_off")
+            } else if low.contains("billing") {
+                crate::i18n::t("conn.err_billing")
+            } else if code == 403 {
+                crate::i18n::t("conn.err_role")
+            } else if code == 401 {
+                crate::i18n::t("conn.err_auth")
+            } else if code == 404 {
+                crate::i18n::t("conn.err_region")
+            } else { "" };
+            let msg: String = serde_json::from_str::<Value>(&text).ok()
+                .and_then(|v| v["error"]["message"].as_str().map(String::from)).unwrap_or(text).chars().take(300).collect();
+            Err(format!("HTTP {code}: {hint} ({msg})"))
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Адреса, модель і заголовки для вибраного способу підключення (блокуюча: може отримувати токен).
 pub fn build_endpoint(s: &Settings, secrets: &Secrets) -> Result<Endpoint, EngineError> {
     let model = s.model.trim();
@@ -215,8 +270,10 @@ pub fn build_endpoint(s: &Settings, secrets: &Secrets) -> Result<Endpoint, Engin
             if project.is_empty() {
                 return Err(EngineError::Fatal(t("err.no_project").into()));
             }
-            let loc = if s.vertex_location.trim().is_empty() { "global" } else { s.vertex_location.trim() };
-            let host = if loc == "global" { "aiplatform.googleapis.com".to_string() } else { format!("{loc}-aiplatform.googleapis.com") };
+            // Live API на Agent Platform має регіональні адреси; «global» тут не працює, тож беремо us-central1
+            let loc = live_location(&s.vertex_location);
+            let loc = loc.as_str();
+            let host = format!("{loc}-aiplatform.googleapis.com");
             let v = if s.api_version.is_empty() { "v1beta1" } else { s.api_version.as_str() };
             Ok(Endpoint {
                 url: format!("wss://{host}/ws/google.cloud.aiplatform.{v}.LlmBidiService/BidiGenerateContent"),
@@ -984,6 +1041,20 @@ pub async fn test_connection(s: Settings, endpoint: EndpointFn) -> Result<String
     tokio::time::sleep(Duration::from_millis(300)).await;
     close_conn(&c);
     Ok(format!("{} · {}", s.model, ep.label))
+}
+
+#[cfg(test)]
+mod agent_platform_tests {
+    use super::*;
+    #[test]
+    fn project_and_region_from_input() {
+        assert_eq!(project_from_input("https://console.cloud.google.com/agent-platform?project=my-proj-123&x=1"), "my-proj-123");
+        assert_eq!(project_from_input("  my-proj-123 "), "my-proj-123");
+        assert_eq!(project_from_input("projects/my-proj/locations/us"), "my-proj");
+        assert_eq!(live_location("global"), "us-central1");
+        assert_eq!(live_location(""), "us-central1");
+        assert_eq!(live_location("europe-west4"), "europe-west4");
+    }
 }
 
 #[cfg(test)]

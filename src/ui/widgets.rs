@@ -88,7 +88,7 @@ pub static SIMPLE_UI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 pub static HIDDEN_SECTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// Розділи для досвідчених: тонке налаштування, що рідко потрібне щодня.
 pub const ADVANCED: &[&str] = &["aud-pass", "aud-rev", "aud-eco", "sub-fx", "sub-src", "sub-win", "sub-panel", "sub-mqtt2",
-    "ses-price", "trn-gloss", "trn-tools", "trn-whisper", "trn-maint", "vt-models", "dx-set", "conn-vertex"];
+    "ses-price", "trn-gloss", "trn-tools", "trn-whisper", "trn-maint", "vt-models", "dx-set"];
 
 /// Радіус кутів кнопок і полів.
 pub const R: f32 = 6.0;

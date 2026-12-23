@@ -954,7 +954,11 @@ impl App {
         } else if section_header(ui, p, "conn-vertex", "Google Cloud Agent Platform", true) {
             ui.add_space(6.0);
             if s.backend != BACKEND_VERTEX_EXPRESS {
-                row(ui, p, t("conn.project"), |ui| ui.add(egui::TextEdit::singleline(&mut s.vertex_project).margin(egui::Margin::symmetric(8, 5)).hint_text(t("conn.project_hint")).desired_width(ui.available_width())));
+                let r = row(ui, p, t("conn.project"), |ui| ui.add(egui::TextEdit::singleline(&mut s.vertex_project).margin(egui::Margin::symmetric(8, 5)).hint_text(t("conn.project_hint")).desired_width(ui.available_width())));
+                // вставили посилання на консоль: беремо з нього ID проєкту
+                if r.changed() && (s.vertex_project.contains("project=") || s.vertex_project.contains('/')) {
+                    s.vertex_project = crate::gemini::project_from_input(&s.vertex_project);
+                }
                 row(ui, p, t("conn.location"), |ui| ui.add(egui::TextEdit::singleline(&mut s.vertex_location).margin(egui::Margin::symmetric(8, 5)).desired_width(120.0)));
                 hint(ui, p, t("conn.location_hint"));
             }
@@ -991,6 +995,22 @@ impl App {
                 if button(ui, p, Some(Icon::External), t("conn.iam"), 0, 0.0, 28.0).clicked() { let _ = open::that("https://console.cloud.google.com/iam-admin/iam"); }
             });
             hint(ui, p, t("conn.vertex_hint"));
+            if s.backend != BACKEND_VERTEX_EXPRESS && (s.vertex_location.trim().is_empty() || s.vertex_location.trim() == "global") {
+                hint(ui, p, t("conn.live_region"));
+            }
+            // перевірка: облікові дані, проєкт, API, роль і регіон одним запитом
+            ui.horizontal(|ui| {
+                let busy = self.tool_busy.load(std::sync::atomic::Ordering::Relaxed);
+                if ui.add_enabled(!busy, egui::Button::new(t("conn.check"))).clicked() {
+                    if s.backend == BACKEND_VERTEX_EXPRESS && !self.vertex_key.trim().is_empty() {
+                        self.sh.secrets.set(crate::secrets::VERTEX_KEY, self.vertex_key.trim());
+                    }
+                    let (st, sec, m) = (s.clone(), self.sh.secrets.clone(), s.trn_text_model.clone());
+                    self.tool_task(move |_| crate::gemini::check_agent_platform(&st, &sec, &m));
+                }
+                let msg = self.tool_msg.lock().unwrap().clone();
+                if !msg.is_empty() { ui.add(egui::Label::new(RichText::new(msg).font(ui_font(12.0)).color(p.text2)).wrap()); }
+            });
             ui.add_space(8.0);
         }
         if section_header(ui, p, "conn-model", t("conn.model"), true) {
