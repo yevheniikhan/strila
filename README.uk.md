@@ -70,7 +70,7 @@ Ollama чи llama.cpp, а локальний сервер озвучки чит�
 
 ## Огляд за 70 секунд
 
-https://github.com/user-attachments/assets/8e9c9030-78e9-4854-ac54-8140b261a484
+https://github.com/user-attachments/assets/a04fd669-c2bc-4135-ad38-3595a307e499
 
 <sub>Англійська версія огляду є в [README.md](README.md), файли відео лежать у [docs/media](docs/media).</sub>
 

@@ -70,7 +70,7 @@ lets Claude Desktop, Claude Code and other MCP clients read your saved translati
 
 ## A 70-second tour
 
-https://github.com/user-attachments/assets/c23dc96f-6b37-4546-8b6a-d48d44b4a091
+https://github.com/user-attachments/assets/7d69b947-46cf-4b8e-bfb1-a9417b0034f8
 
 <sub>The same tour in Ukrainian is in [README.uk.md](README.uk.md); the files are in [docs/media](docs/media).</sub>
 
