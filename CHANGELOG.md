@@ -17,6 +17,14 @@ All notable changes to STRILA are documented here. The format follows
   pdftotext) are used when they relate to what was said. Hints can be pinned, copied or dismissed; the page shows the
   cost of the requests.
 
+### Changed
+- **Window buttons in the Windows style** at the top right of the window: minimise, maximise or restore, close. Under
+  the cursor the background fades in (red for close) and the glyph moves: the dash lengthens, the square grows a little,
+  the cross turns a quarter turn. macOS keeps its own buttons.
+- **The pill moves smoothly.** It grows from the small handle and shrinks back inside its window instead of resizing
+  the window frame by frame, waits half a second before collapsing, and its menu and typing card rise and fade in and out.
+  The level bars follow a smoothed level instead of trembling, and the recording dot sends out a soft ring.
+
 ### Fixed
 - **The pill and other small windows no longer sit on a black rectangle.** Transparency is set for all windows at once,
   and the main window did not ask for it, so the pill, captions and hints were drawn on black on Windows.

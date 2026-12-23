@@ -637,8 +637,11 @@ impl App {
             });
             let _ = (lbl, tip, running);
             ui.add_space(12.0);
+            let captions = !self.native_titlebar && !cfg!(target_os = "macos");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
+                // місце під кнопки вікна праворуч угорі
+                if captions { ui.add_space(shell::CAPTION_W * 3.0 - 12.0); }
                 // справа наліво; що не вміщується, не малюється (спершу зникають індикатори рівня)
                 let fits = |ui: &egui::Ui, w: f32| ui.available_width() >= w + 10.0;
                 let cost = self.sh.dialogue_cost();
@@ -1988,6 +1991,7 @@ impl eframe::App for App {
                 ui.painter().line_segment([Pos2::new(r.left() + 1.0, r.bottom()), Pos2::new(r.right() - 1.0, r.bottom())], Stroke::new(1.0_f32, p.divider));
                 self.toolbar(ui, &p)
             });
+        if !self.native_titlebar && !cfg!(target_os = "macos") { shell::caption_buttons(ctx, &p, content); }
         egui::TopBottomPanel::bottom("status").exact_height(30.0).show_separator_line(false)
             .frame(egui::Frame::new().fill(clear).outer_margin(Margin { left: 0, right: 8, top: 0, bottom: 8 })
                 .inner_margin(Margin::symmetric(12, 0)))

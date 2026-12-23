@@ -27,6 +27,8 @@ const RED: Color32 = Color32::from_rgb(0xEB, 0x57, 0x57);
 const GREEN: Color32 = Color32::from_rgb(0x4C, 0xB7, 0x82);
 const AMBER: Color32 = Color32::from_rgb(0xE2, 0xA2, 0x3F);
 const BLUE: Color32 = Color32::from_rgb(0x70, 0x78, 0xE0);
+/// згорнута пігулка: маленька капсула з рисочкою
+const MINI: Vec2 = Vec2::new(56.0, 12.0);
 
 /// Чи сховано пігулку на годину з її меню.
 pub fn hidden() -> bool {
@@ -310,26 +312,37 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
         menu_open = false;
     }
     ctx.data_mut(|d| d.insert_temp(was_key, focused.unwrap_or(false)));
-    let hovering = ctx.input(|i| i.pointer.hover_pos().is_some());
+    let now = ctx.input(|i| i.time);
+    // курсор щойно пішов: пігулка згортається не одразу, щоб не смикатися на краю
+    let hover_now = ctx.input(|i| i.pointer.hover_pos().is_some());
+    let hover_key = egui::Id::new("pill-hover-at");
+    if hover_now { ctx.data_mut(|d| d.insert_temp(hover_key, now)); }
+    let last_hover: f64 = ctx.data(|d| d.get_temp(hover_key)).unwrap_or(-10.0);
+    let hovering = hover_now || now - last_hover < 0.5;
     let compose = s.spk_floating;
     let expanded = running || mode != Mode::Idle || hovering || menu_open || compose;
-    let now = ctx.input(|i| i.time);
+    // розгортання й згортання: вікно одразу стає потрібного розміру (воно прозоре), а форма пігулки
+    // плавно росте чи стискається всередині; так немає ривків від зміни розміру вікна
+    let ex = ctx.animate_bool_with_time_and_easing(egui::Id::new("pill-ex"), expanded, 0.24, egui::emath::easing::cubic_out);
     let p = Pal::new(true);
     let mut measured = Vec2::ZERO;
     let mut close_menu = false;
     let mut hint: Option<String> = None;
     let focus_once = egui::Id::new("spk-focus-once");
     // поява карток: коротке згасання-виникнення
-    let menu_a = ctx.animate_bool_with_time(egui::Id::new("pill-menu-a"), menu_open, 0.16);
-    let compose_a = ctx.animate_bool_with_time(egui::Id::new("pill-compose-a"), compose, 0.18);
+    let menu_a = ctx.animate_bool_with_time_and_easing(egui::Id::new("pill-menu-a"), menu_open, 0.18, egui::emath::easing::cubic_out);
+    let compose_a = ctx.animate_bool_with_time_and_easing(egui::Id::new("pill-compose-a"), compose, 0.18, egui::emath::easing::cubic_out);
+    // картка підіймається на кілька пікселів, з'являючись, і опускається, зникаючи
+    let rise = |a: f32| egui::emath::TSTransform::from_translation(Vec2::new(0.0, (1.0 - a) * 10.0));
     egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(14, 12))).show(ctx, |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(0.0, G);
         let maxw = std::cell::Cell::new(0.0_f32);
         let r = ui.vertical(|ui| {
             let hint_id = egui::Id::new("pill-hint");
             // ---------- меню (над пігулкою, щоб вікно не виходило за низ екрана)
-            if menu_open { centered(ui, "menu", &maxw, |ui| {
-                ui.multiply_opacity(menu_a.max(0.05));
+            if menu_open || menu_a > 0.01 { centered(ui, "menu", &maxw, |ui| ui.with_visual_transform(rise(menu_a), |ui| {
+                ui.multiply_opacity(menu_a);
+                if !menu_open { ui.disable(); }
                 let fr = egui::Frame::new().fill(Color32::from_rgb(0x16, 0x17, 0x1A)).corner_radius(12)
                     .stroke(Stroke::new(1.0_f32, HAIR)).inner_margin(egui::Margin::same(6))
                     .shadow(egui::Shadow { offset: [0, 8], blur: 22, spread: 0, color: Color32::from_black_alpha(120) });
@@ -391,15 +404,16 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                     }
                     if menu_item(ui, Icon::Close, t("pill.off"), "", false) { s.pill_enabled = false; close_menu = true; }
                 }));
-            }); }
+            })); }
             // ---------- «Написати й озвучити» прямо над пігулкою
-            if compose { centered(ui, "compose", &maxw, |ui| {
-                ui.multiply_opacity(compose_a.max(0.05));
+            if compose || compose_a > 0.01 { centered(ui, "compose", &maxw, |ui| ui.with_visual_transform(rise(compose_a), |ui| {
+                ui.multiply_opacity(compose_a);
+                if !compose { ui.disable(); }
                 let fr = egui::Frame::new().fill(Color32::from_rgb(0x16, 0x17, 0x1A)).stroke(Stroke::new(1.0_f32, HAIR)).corner_radius(12)
                     .inner_margin(egui::Margin::same(12))
                     .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(100) });
                 fr.show(ui, |ui| ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| super::speak_widget::compose_compact(ui, ctx, &p, sh, &mut s)));
-            }); }
+            })); }
             // ---------- живий текст
             if s.pill_caption && running && !(caption.0.is_empty() && caption.1.is_empty()) {
                 let fr = egui::Frame::new().fill(BG).corner_radius(16).stroke(Stroke::new(1.0_f32, HAIR))
@@ -426,25 +440,32 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
             let prev_hint: Option<String> = ui.data(|d| d.get_temp::<Option<String>>(hint_id)).flatten();
             // місце під підпис тримаємо завжди (поки пігулка розгорнута): інакше поява підпису зсувала б
             // пігулку вниз з-під курсора, і кнопки «тікали» б від миші
-            if expanded {
+            if ex > 0.0 {
                 let (slot, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
-                if let Some(h) = prev_hint.as_ref() {
-                    let g = ui.painter().layout_no_wrap(h.clone(), ui_font(12.0), FG);
-                    let r = Rect::from_center_size(slot.center(), g.size() + Vec2::new(20.0, 10.0));
-                    ui.painter().rect_filled(r, 7.0, Color32::from_rgb(0x2A, 0x2C, 0x31));
-                    ui.painter().galley(r.min + Vec2::new(10.0, 5.0), g, FG);
+                // підпис з'являється й зникає плавно; поки згасає, показуємо останній текст
+                let last_key = egui::Id::new("pill-hint-last");
+                if let Some(h) = prev_hint.as_ref() { ui.data_mut(|d| d.insert_temp(last_key, h.clone())); }
+                let ha = ctx.animate_bool_with_time(egui::Id::new("pill-hint-a"), prev_hint.is_some(), 0.12) * ex;
+                let shown_hint: Option<String> = ui.data(|d| d.get_temp(last_key));
+                if let (Some(h), true) = (shown_hint, ha > 0.01) {
+                    let g = ui.painter().layout_no_wrap(h, ui_font(12.0), FG.gamma_multiply(ha));
+                    let r = Rect::from_center_size(slot.center() + Vec2::new(0.0, (1.0 - ha) * 4.0), g.size() + Vec2::new(20.0, 10.0));
+                    ui.painter().rect_filled(r, 7.0, Color32::from_rgb(0x2A, 0x2C, 0x31).gamma_multiply(ha));
+                    ui.painter().galley(r.min + Vec2::new(10.0, 5.0), g, FG.gamma_multiply(ha));
                 }
             }
             // ---------- сама пігулка: стримано, як панелі запису в Loom і Fabric
-            if !expanded {
-                let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 14.0), Sense::hover());
-                let rect = Rect::from_center_size(row.center(), Vec2::new(64.0, 14.0));
+            if ex <= 0.0 {
+                let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), MINI.y), Sense::hover());
+                let rect = Rect::from_center_size(row.center(), MINI);
                 let resp = ui.interact(rect, egui::Id::new("pill-mini"), Sense::click_and_drag());
-                maxw.set(maxw.get().max(64.0));
+                maxw.set(maxw.get().max(MINI.x));
                 let painter = ui.painter();
-                painter.rect_filled(rect, 7.0, BG);
-                painter.rect_stroke(rect, 7.0, Stroke::new(1.0_f32, HAIR), egui::StrokeKind::Inside);
-                painter.rect_filled(Rect::from_center_size(rect.center(), Vec2::new(28.0, 3.0)), 1.5, Color32::from_white_alpha(110));
+                painter.add(egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: Color32::from_black_alpha(60) }.as_shape(rect, MINI.y / 2.0));
+                painter.rect_filled(rect, MINI.y / 2.0, BG);
+                painter.rect_stroke(rect, MINI.y / 2.0, Stroke::new(1.0_f32, HAIR), egui::StrokeKind::Inside);
+                let bar = if resp.hovered() { 180 } else { 110 };
+                painter.rect_filled(Rect::from_center_size(rect.center(), Vec2::new(24.0, 3.0)), 1.5, Color32::from_white_alpha(bar));
                 if resp.drag_started() { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
                 if resp.secondary_clicked() || resp.clicked() { menu_open = !menu_open; }
                 ui.data_mut(|d| d.insert_temp(hint_id, Option::<String>::None));
@@ -453,9 +474,10 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
             let edge = match problem_err { Some(true) => Stroke::new(1.0_f32, RED), Some(false) => Stroke::new(1.0_f32, AMBER),
                                            None => Stroke::new(1.0_f32, HAIR) };
             let size_mode = if hovering || menu_open || compose || !running { "full" } else { s.pill_size.as_str() };
-            let fr = egui::Frame::new().fill(BG).corner_radius(20).stroke(edge)
-                .inner_margin(egui::Margin { left: 12, right: 6, top: 6, bottom: 6 })
-                .shadow(egui::Shadow { offset: [0, 4], blur: 12, spread: 0, color: Color32::from_black_alpha(80) });
+            // тло малюється окремо (нижче вмісту), щоб його розмір можна було анімувати
+            let fr = egui::Frame::NONE.inner_margin(egui::Margin { left: 12, right: 6, top: 6, bottom: 6 });
+            let bg_idx = ui.painter().add(egui::Shape::Noop);
+            let content_a = ((ex - 0.45) / 0.55).clamp(0.0, 1.0);
             // фон пігулки (перетягування, правий клік) реєструємо ДО кнопок: у egui зверху той віджет,
             // що доданий пізніше, тож інакше він перехоплював би натискання кнопок
             let body_rect_id = egui::Id::new("pill-body-rect");
@@ -465,14 +487,20 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                 if body.secondary_clicked() { menu_open = !menu_open; if menu_open { s.spk_floating = false; } }
             }
             let shown = centered(ui, "pill", &maxw, |ui| fr.show(ui, |ui| {
+                ui.multiply_opacity(content_a);
+                if ex < 1.0 && !expanded { ui.disable(); }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     if running || mode != Mode::Idle {
                         // крапка запису (червона, дихає) або стан озвучення (зелена)
                         let dot = match mode { Mode::Speaking => GREEN, Mode::Paused => AMBER, Mode::Preparing => BLUE, _ => RED };
-                        let k = if mode == Mode::Paused { 0.5 } else { 0.6 + 0.4 * ((now * 2.2).sin() as f32 * 0.5 + 0.5) };
                         let (dr, _) = ui.allocate_exact_size(Vec2::new(10.0, 28.0), Sense::hover());
-                        ui.painter().circle_filled(dr.center(), 4.0, dot.gamma_multiply(k));
+                        // спокійна крапка з м'яким колом, що розходиться раз на півтори секунди (у паузі без кола)
+                        if mode != Mode::Paused {
+                            let ph = ((now / 1.6).fract()) as f32;
+                            ui.painter().circle_filled(dr.center(), 3.5 + 5.0 * ph, dot.gamma_multiply(0.28 * (1.0 - ph) * (1.0 - ph)));
+                        }
+                        ui.painter().circle_filled(dr.center(), 3.5, if mode == Mode::Paused { dot.gamma_multiply(0.7) } else { dot });
                         ui.add_space(2.0);
                         if running {
                             ui.label(egui::RichText::new(hms(elapsed)).font(mono(13.0)).color(FG));
@@ -486,14 +514,20 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                                 Mode::Preparing => 0.25,
                                 _ => 0.05,
                             };
-                            let (wr, _) = ui.allocate_exact_size(Vec2::new(36.0, 28.0), Sense::hover());
-                            let col = if mode == Mode::Speaking { GREEN } else { Color32::from_white_alpha(200) };
-                            for i in 0..9 {
-                                let ph = (now * 7.0 + i as f64 * 0.8).sin() as f32 * 0.5 + 0.5;
-                                let shape = [0.5, 0.8, 1.0, 0.65, 0.95, 0.75, 1.0, 0.6, 0.45][i];
-                                let h = (2.0 + 14.0 * lvl * shape * (0.45 + 0.55 * ph)).min(16.0);
-                                let x = wr.left() + 2.0 + i as f32 * 4.0;
-                                ui.painter().rect_filled(Rect::from_center_size(Pos2::new(x, wr.center().y), Vec2::new(2.0, h.max(2.0))), 1.0, col);
+                            // рівень згладжується, тож смужки рухаються за голосом, а не тремтять
+                            let env_key = egui::Id::new("pill-env");
+                            let prev: f32 = ctx.data(|d| d.get_temp(env_key)).unwrap_or(0.0);
+                            let k = if lvl > prev { 0.35 } else { 0.12 };
+                            let env = prev + (lvl - prev) * k;
+                            ctx.data_mut(|d| d.insert_temp(env_key, env));
+                            let (wr, _) = ui.allocate_exact_size(Vec2::new(34.0, 28.0), Sense::hover());
+                            let col = if mode == Mode::Speaking { GREEN } else { Color32::from_white_alpha(190) };
+                            const SHAPE: [f32; 7] = [0.45, 0.75, 1.0, 0.85, 1.0, 0.7, 0.4];
+                            for (i, sh_k) in SHAPE.iter().enumerate() {
+                                let wob = (now * 3.0 + i as f64 * 1.3).sin() as f32 * 0.5 + 0.5;
+                                let h = (3.0 + 15.0 * env * sh_k * (0.75 + 0.25 * wob)).min(18.0);
+                                let x = wr.left() + 2.5 + i as f32 * 4.8;
+                                ui.painter().rect_filled(Rect::from_center_size(Pos2::new(x, wr.center().y), Vec2::new(2.4, h)), 1.2, col);
                             }
                         }
                         if size_mode == "full" {
@@ -561,6 +595,15 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                     }
                 });
             }));
+            {
+                let full = shown.response.rect;
+                let mini = Rect::from_center_size(Pos2::new(full.center().x, full.bottom() - MINI.y / 2.0), MINI);
+                let r = Rect::from_min_max(mini.min.lerp(full.min, ex), mini.max.lerp(full.max, ex));
+                let radius = r.height() / 2.0;
+                let shadow = egui::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha((60.0 + 30.0 * ex) as u8) }.as_shape(r, radius);
+                let body = egui::epaint::RectShape::new(r, radius, BG, edge, egui::StrokeKind::Inside);
+                ui.painter().set(bg_idx, egui::Shape::Vec(vec![shadow.into(), body.into()]));
+            }
             ui.data_mut(|d| d.insert_temp(hint_id, hint.clone()));
             ui.data_mut(|d| d.insert_temp(body_rect_id, shown.response.rect));
         });
@@ -570,7 +613,7 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
     });
     if close_menu { menu_open = false; }
     ctx.data_mut(|d| d.insert_temp(menu_id, menu_open));
-    if (menu_a > 0.0 && menu_a < 1.0) || (compose_a > 0.0 && compose_a < 1.0) {
+    if (menu_a > 0.0 && menu_a < 1.0) || (compose_a > 0.0 && compose_a < 1.0) || (ex > 0.0 && ex < 1.0) {
         ctx.request_repaint();
     } else if expanded {
         ctx.request_repaint_after(Duration::from_millis(if running || mode != Mode::Idle { 33 } else { 200 }));

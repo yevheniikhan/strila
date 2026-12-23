@@ -73,7 +73,7 @@ impl App {
         let running = !self.sh.active_job().is_empty();
         let s = self.sh.settings.lock().unwrap().clone();
         ui.spacing_mut().item_spacing.y = 2.0;
-        // верхній рядок: кнопки вікна (як у macOS), назва; за порожнє місце вікно перетягується
+        // верхній рядок: логотип і назва; за порожнє місце вікно перетягується
         let head = Rect::from_min_size(ui.max_rect().min, Vec2::new(ui.max_rect().width(), 46.0));
         let frameless = !self.native_titlebar;
         if frameless {
@@ -84,14 +84,9 @@ impl App {
         ui.add_space(16.0);
         ui.horizontal(|ui| {
             ui.add_space(8.0);
-            if frameless {
-                if cfg!(target_os = "macos") {
-                    // місце під рідні кнопки вікна macOS
-                    ui.add_space(62.0);
-                } else {
-                    window_buttons(ui, p);
-                    ui.add_space(10.0);
-                }
+            // на macOS тут рідні кнопки вікна; на Windows і Linux кнопки праворуч угорі (див. caption_buttons)
+            if frameless && cfg!(target_os = "macos") {
+                ui.add_space(62.0);
             }
             let (r, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), Sense::hover());
             paint_logo(ui.painter(), r, p.text);
@@ -395,38 +390,80 @@ pub(super) fn toggle_maximized(ctx: &egui::Context) {
     ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
 }
 
-/// Три кнопки вікна в стилі macOS: закрити, згорнути, розгорнути. Значки з'являються, коли миша над групою.
-fn window_buttons(ui: &mut egui::Ui, p: &Pal) {
-    let cols = [Color32::from_rgb(0xFF, 0x5F, 0x57), Color32::from_rgb(0xFE, 0xBC, 0x2E), Color32::from_rgb(0x28, 0xC8, 0x40)];
-    let tips = [t("win.close"), t("win.minimize"), t("win.maximize")];
-    let (group, _) = ui.allocate_exact_size(Vec2::new(3.0 * 12.0 + 2.0 * 8.0, 16.0), Sense::hover());
-    let hover_group = ui.rect_contains_pointer(group.expand(4.0));
-    let focused = ui.ctx().input(|i| i.viewport().focused).unwrap_or(true);
-    for k in 0..3 {
-        let c = Pos2::new(group.left() + 6.0 + k as f32 * 20.0, group.center().y);
-        let r = Rect::from_center_size(c, Vec2::splat(12.0));
-        let resp = ui.interact(r.expand(2.0), egui::Id::new(("win-btn", k)), Sense::click()).on_hover_text(tips[k]);
-        let painter = ui.painter();
-        let fill = if focused || hover_group { cols[k] } else if p.dark { Color32::from_rgb(0x3A, 0x3B, 0x40) } else { Color32::from_rgb(0xD0, 0xD1, 0xD5) };
-        painter.circle(c, 6.0, if resp.is_pointer_button_down_on() { fill.gamma_multiply(0.8) } else { fill }, Stroke::new(0.5_f32, Color32::from_black_alpha(40)));
-        if hover_group {
-            let g = Color32::from_rgba_premultiplied(60, 20, 10, 200);
-            let st = Stroke::new(1.2_f32, g);
+/// Ширина однієї кнопки вікна та їхня висота (як у Windows 11).
+pub(super) const CAPTION_W: f32 = 46.0;
+pub(super) const CAPTION_H: f32 = 40.0;
+
+/// Кнопки вікна в стилі Windows праворуч угорі панелі вмісту: згорнути, розгорнути або відновити, закрити.
+/// Під курсором тло плавно проявляється (у «Закрити» червоне), а значок рухається: риска подовжується,
+/// квадрат трохи збільшується, хрестик повертається на чверть оберту.
+pub(super) fn caption_buttons(ctx: &egui::Context, p: &Pal, content: Rect) {
+    let total = Vec2::new(CAPTION_W * 3.0, CAPTION_H);
+    let origin = Pos2::new(content.right() - total.x, content.top());
+    let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
+    let maximized = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
+    egui::Area::new(egui::Id::new("caption-buttons")).order(egui::Order::Foreground).fixed_pos(origin).show(ctx, |ui| {
+        let tips = [t("win.minimize"), if maximized { t("win.restore") } else { t("win.maximize") }, t("win.close")];
+        for k in 0..3 {
+            let r = Rect::from_min_size(origin + Vec2::new(k as f32 * CAPTION_W, 0.0), Vec2::new(CAPTION_W, CAPTION_H));
+            let resp = ui.interact(r, egui::Id::new(("caption", k)), Sense::click()).on_hover_text(tips[k]);
+            let a = ctx.animate_bool_with_time_and_easing(egui::Id::new(("caption-a", k)), resp.hovered(), 0.14, egui::emath::easing::cubic_out);
+            let down = resp.is_pointer_button_down_on();
+            let painter = ui.painter();
+            // тло: у «Закрити» червоне, в інших напівпрозоре; верхній правий кут повторює заокруглення панелі
+            let corner = if k == 2 { egui::CornerRadius { nw: 0, ne: 10, sw: 0, se: 0 } } else { egui::CornerRadius::ZERO };
+            if a > 0.0 {
+                // непрозорі кольори, змішані з тлом панелі: так перехід однаковий на будь-якому вікні
+                let target = if k == 2 {
+                    if down { Color32::from_rgb(0xA8, 0x24, 0x18) } else { Color32::from_rgb(0xC4, 0x2B, 0x1C) }
+                } else if p.dark {
+                    if down { Color32::from_rgb(0x2E, 0x2F, 0x34) } else { Color32::from_rgb(0x26, 0x27, 0x2C) }
+                } else if down { Color32::from_rgb(0xDD, 0xDD, 0xE0) } else { Color32::from_rgb(0xE8, 0xE8, 0xEB) };
+                painter.rect_filled(r, corner, lerp_col(p.panel, target, a));
+            }
+            let base = if focused { p.text } else { p.text3 };
+            let col = if k == 2 { lerp_col(base, Color32::WHITE, a) } else { base };
+            let st = Stroke::new(1.0_f32, col);
+            let c = r.center();
             match k {
-                0 => { painter.line_segment([c + Vec2::new(-2.5, -2.5), c + Vec2::new(2.5, 2.5)], st); painter.line_segment([c + Vec2::new(2.5, -2.5), c + Vec2::new(-2.5, 2.5)], st); }
-                1 => { painter.line_segment([c + Vec2::new(-3.0, 0.0), c + Vec2::new(3.0, 0.0)], st); }
+                0 => {
+                    let w = 5.0 + 1.0 * a;
+                    painter.line_segment([c + Vec2::new(-w, 0.5), c + Vec2::new(w, 0.5)], st);
+                }
+                1 => {
+                    let h = 5.0 + 0.8 * a;
+                    if maximized {
+                        // «відновити»: два квадрати, задній зсунутий угору-праворуч
+                        let front = Rect::from_center_size(c + Vec2::new(-1.0, 1.0), Vec2::splat(h * 1.6));
+                        painter.rect_stroke(front, 1.5, st, egui::StrokeKind::Middle);
+                        let o = 2.5;
+                        painter.line_segment([Pos2::new(front.left() + o, front.top() - o), Pos2::new(front.right() + o, front.top() - o)], st);
+                        painter.line_segment([Pos2::new(front.right() + o, front.top() - o), Pos2::new(front.right() + o, front.bottom() - o)], st);
+                    } else {
+                        painter.rect_stroke(Rect::from_center_size(c, Vec2::splat(h * 2.0)), 1.5, st, egui::StrokeKind::Middle);
+                    }
+                }
                 _ => {
-                    painter.add(egui::Shape::convex_polygon(vec![c + Vec2::new(-3.0, -3.0), c + Vec2::new(1.5, -3.0), c + Vec2::new(-3.0, 1.5)], g, Stroke::NONE));
-                    painter.add(egui::Shape::convex_polygon(vec![c + Vec2::new(3.0, 3.0), c + Vec2::new(-1.5, 3.0), c + Vec2::new(3.0, -1.5)], g, Stroke::NONE));
+                    let ang = a * std::f32::consts::FRAC_PI_2;
+                    let rot = |v: Vec2| Vec2::new(v.x * ang.cos() - v.y * ang.sin(), v.x * ang.sin() + v.y * ang.cos());
+                    let d = 5.0;
+                    painter.line_segment([c + rot(Vec2::new(-d, -d)), c + rot(Vec2::new(d, d))], st);
+                    painter.line_segment([c + rot(Vec2::new(d, -d)), c + rot(Vec2::new(-d, d))], st);
+                }
+            }
+            if a > 0.0 && a < 1.0 { ctx.request_repaint(); }
+            if resp.clicked() {
+                match k {
+                    0 => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+                    1 => toggle_maximized(ctx),
+                    _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 }
             }
         }
-        if resp.clicked() {
-            match k {
-                0 => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
-                1 => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
-                _ => toggle_maximized(ui.ctx()),
-            }
-        }
-    }
+    });
+}
+
+fn lerp_col(a: Color32, b: Color32, t: f32) -> Color32 {
+    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgba_unmultiplied(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()), l(a.a(), b.a()))
 }
