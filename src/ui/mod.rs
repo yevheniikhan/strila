@@ -138,6 +138,8 @@ pub struct App {
     dx_session: Option<crate::duplex::Session>,
     /// сторінка «Глосарії»
     gl: glossary_page::GlState,
+    /// вікно з системною рамкою (налаштування читається при запуску)
+    native_titlebar: bool,
 }
 
 /// Піктограма вікна й панелі задач: білий квадрат із чорним знаком «еквалайзер» і тонкою сірою рамкою,
@@ -179,6 +181,7 @@ impl App {
         let _ = sh.ctx.set(cc.egui_ctx.clone());
         *sh.ctrl.repaint.lock().unwrap() = Some(cc.egui_ctx.clone());
         let gemini_key = sh.secrets.get(GEMINI_KEY);
+        let native_titlebar = sh.settings.lock().unwrap().native_titlebar;
         let mqtt_password = sh.secrets.get(crate::mqtt::PASSWORD_SECRET);
         let mqtt2_password = sh.secrets.get(crate::mqtt::PASSWORD_SECRET2);
         let vertex_key = sh.secrets.get(VERTEX_KEY);
@@ -189,7 +192,7 @@ impl App {
             trn_job: Default::default(), tool_msg: Default::default(), tool_busy: Default::default(), tool_versions: None,
             wh_catalog: Default::default(), dl_cancel: Default::default(), purge_confirm: false, upd: Default::default(),
             gloss_from_text: false, gloss_result: Default::default(), duck_test: Default::default(),
-            mqtt_password, mqtt2_password, key_check: Default::default(), local_probe: Default::default(), ltts_busy: Default::default(), ltts_log: Default::default(), ltts_cancel: Default::default(), key_session_prev: false, trn_pending_restart: None, trn_log_step: None, gl: Default::default(),
+            mqtt_password, mqtt2_password, key_check: Default::default(), local_probe: Default::default(), ltts_busy: Default::default(), ltts_log: Default::default(), ltts_cancel: Default::default(), key_session_prev: false, trn_pending_restart: None, trn_log_step: None, gl: Default::default(), native_titlebar,
             dx: Default::default(), dx_session: None,
         };
         app.key_session_prev = app.sh.settings.lock().unwrap().key_session_only;
@@ -445,6 +448,13 @@ impl App {
 
     // ================================================================ тулбар
     fn toolbar(&mut self, ui: &mut egui::Ui, p: &Pal) {
+        // порожнє місце верхнього рядка тягне вікно (і розгортає подвійним кліком); реєструємо першим,
+        // щоб кнопки рядка лежали над ним
+        if !self.native_titlebar {
+            let drag = ui.interact(ui.max_rect(), egui::Id::new("win-drag-top"), Sense::click_and_drag());
+            if drag.drag_started() { ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag); }
+            if drag.double_clicked() { shell::toggle_maximized(ui.ctx()); }
+        }
         let running = self.sh.is_running();
         let (s, e) = {
             let s = self.sh.settings.lock().unwrap();
@@ -1597,6 +1607,12 @@ impl App {
     // ---------------------------------------------------------------- сесії
     fn page_session(&mut self, ui: &mut egui::Ui, p: &Pal) {
         let mut s = self.sh.settings.lock().unwrap().clone();
+        if section_header(ui, p, "ses-window", t("win.h"), false) {
+            ui.add_space(6.0);
+            row(ui, p, "", |ui| switch(ui, &mut s.native_titlebar, t("win.native")));
+            hint(ui, p, t("win.native_hint"));
+            ui.add_space(8.0);
+        }
         if section_header(ui, p, "ses-long", t("ses.long"), true) {
             ui.add_space(6.0);
             row(ui, p, t("ses.strategy"), |ui| {
@@ -1901,6 +1917,7 @@ impl eframe::App for App {
         HIDDEN_SECTIONS.store(0, std::sync::atomic::Ordering::Relaxed);
         self.apply_theme(ctx, &p);
         card_colours(&p);
+        if !self.native_titlebar && !cfg!(target_os = "macos") { resize_edges(ctx); }
         self.hotkeys(ctx);
         self.poll_meeting();
         {
@@ -2123,5 +2140,30 @@ impl App {
             hint(ui, p, &m);
         }
         hint(ui, p, t("sec.hint"));
+    }
+}
+
+/// Вікно без системної рамки: краї й кути тягнуться для зміни розміру (смуга 5 px).
+fn resize_edges(ctx: &egui::Context) {
+    use egui::viewport::ResizeDirection as D;
+    if ctx.input(|i| i.viewport().maximized.unwrap_or(false) || i.viewport().fullscreen.unwrap_or(false)) { return; }
+    let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else { return };
+    let r = ctx.screen_rect();
+    let m = 5.0;
+    let (l, rt, t, b) = (pos.x - r.left() < m, r.right() - pos.x < m, pos.y - r.top() < m, r.bottom() - pos.y < m);
+    let dir = match (l, rt, t, b) {
+        (true, _, true, _) => D::NorthWest, (_, true, true, _) => D::NorthEast,
+        (true, _, _, true) => D::SouthWest, (_, true, _, true) => D::SouthEast,
+        (true, ..) => D::West, (_, true, ..) => D::East, (_, _, true, _) => D::North, (_, _, _, true) => D::South,
+        _ => return,
+    };
+    ctx.set_cursor_icon(match dir {
+        D::North | D::South => egui::CursorIcon::ResizeVertical,
+        D::East | D::West => egui::CursorIcon::ResizeHorizontal,
+        D::NorthWest | D::SouthEast => egui::CursorIcon::ResizeNwSe,
+        _ => egui::CursorIcon::ResizeNeSw,
+    });
+    if ctx.input(|i| i.pointer.primary_pressed()) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
     }
 }

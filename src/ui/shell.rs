@@ -72,9 +72,26 @@ impl App {
         let running = !self.sh.active_job().is_empty();
         let s = self.sh.settings.lock().unwrap().clone();
         ui.spacing_mut().item_spacing.y = 2.0;
+        // верхній рядок: кнопки вікна (як у macOS), назва; за порожнє місце вікно перетягується
+        let head = Rect::from_min_size(ui.max_rect().min, Vec2::new(ui.max_rect().width(), 46.0));
+        let frameless = !self.native_titlebar;
+        if frameless {
+            let drag = ui.interact(head, egui::Id::new("win-drag-side"), Sense::click_and_drag());
+            if drag.drag_started() { ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag); }
+            if drag.double_clicked() { toggle_maximized(ui.ctx()); }
+        }
         ui.add_space(16.0);
         ui.horizontal(|ui| {
             ui.add_space(8.0);
+            if frameless {
+                if cfg!(target_os = "macos") {
+                    // місце під рідні кнопки вікна macOS
+                    ui.add_space(62.0);
+                } else {
+                    window_buttons(ui, p);
+                    ui.add_space(10.0);
+                }
+            }
             let (r, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), Sense::hover());
             paint_logo(ui.painter(), r, p.text);
             ui.label(RichText::new(crate::config::APP_NAME).font(strong(13.5)).color(p.text)).on_hover_text(crate::config::APP_FULL_NAME);
@@ -366,6 +383,48 @@ impl App {
         if let Some(c) = run {
             self.palette.open = false;
             self.run_cmd(ctx, c);
+        }
+    }
+}
+
+/// Розгорнути вікно на весь екран або повернути розмір.
+pub(super) fn toggle_maximized(ctx: &egui::Context) {
+    let max = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
+    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+}
+
+/// Три кнопки вікна в стилі macOS: закрити, згорнути, розгорнути. Значки з'являються, коли миша над групою.
+fn window_buttons(ui: &mut egui::Ui, p: &Pal) {
+    let cols = [Color32::from_rgb(0xFF, 0x5F, 0x57), Color32::from_rgb(0xFE, 0xBC, 0x2E), Color32::from_rgb(0x28, 0xC8, 0x40)];
+    let tips = [t("win.close"), t("win.minimize"), t("win.maximize")];
+    let (group, _) = ui.allocate_exact_size(Vec2::new(3.0 * 12.0 + 2.0 * 8.0, 16.0), Sense::hover());
+    let hover_group = ui.rect_contains_pointer(group.expand(4.0));
+    let focused = ui.ctx().input(|i| i.viewport().focused).unwrap_or(true);
+    for k in 0..3 {
+        let c = Pos2::new(group.left() + 6.0 + k as f32 * 20.0, group.center().y);
+        let r = Rect::from_center_size(c, Vec2::splat(12.0));
+        let resp = ui.interact(r.expand(2.0), egui::Id::new(("win-btn", k)), Sense::click()).on_hover_text(tips[k]);
+        let painter = ui.painter();
+        let fill = if focused || hover_group { cols[k] } else if p.dark { Color32::from_rgb(0x3A, 0x3B, 0x40) } else { Color32::from_rgb(0xD0, 0xD1, 0xD5) };
+        painter.circle(c, 6.0, if resp.is_pointer_button_down_on() { fill.gamma_multiply(0.8) } else { fill }, Stroke::new(0.5_f32, Color32::from_black_alpha(40)));
+        if hover_group {
+            let g = Color32::from_rgba_premultiplied(60, 20, 10, 200);
+            let st = Stroke::new(1.2_f32, g);
+            match k {
+                0 => { painter.line_segment([c + Vec2::new(-2.5, -2.5), c + Vec2::new(2.5, 2.5)], st); painter.line_segment([c + Vec2::new(2.5, -2.5), c + Vec2::new(-2.5, 2.5)], st); }
+                1 => { painter.line_segment([c + Vec2::new(-3.0, 0.0), c + Vec2::new(3.0, 0.0)], st); }
+                _ => {
+                    painter.add(egui::Shape::convex_polygon(vec![c + Vec2::new(-3.0, -3.0), c + Vec2::new(1.5, -3.0), c + Vec2::new(-3.0, 1.5)], g, Stroke::NONE));
+                    painter.add(egui::Shape::convex_polygon(vec![c + Vec2::new(3.0, 3.0), c + Vec2::new(-1.5, 3.0), c + Vec2::new(3.0, -1.5)], g, Stroke::NONE));
+                }
+            }
+        }
+        if resp.clicked() {
+            match k {
+                0 => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+                1 => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+                _ => toggle_maximized(ui.ctx()),
+            }
         }
     }
 }

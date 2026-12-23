@@ -19,12 +19,23 @@ fn main() -> eframe::Result<()> {
     // автозапуск і автозупинка за таймером
     ui::state::spawn_timer(shared.clone());
 
+    let native = shared.settings.lock().unwrap().native_titlebar;
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title(format!("{} · {} {} · {}", config::APP_NAME, config::APP_FULL_NAME, config::version_label(), config::build_id()))
+        .with_inner_size([w, h])
+        .with_min_inner_size([960.0, 640.0])
+        .with_icon(Arc::new(ui::app_icon()));
+    if !native {
+        // без системного заголовка: на macOS лишаються рідні кнопки вікна поверх бічної панелі,
+        // на Windows і Linux кнопки й перетягування малює сама програма
+        if cfg!(target_os = "macos") {
+            viewport = viewport.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false);
+        } else {
+            viewport = viewport.with_decorations(false).with_resizable(true);
+        }
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(format!("{} · {} {} · {}", config::APP_NAME, config::APP_FULL_NAME, config::version_label(), config::build_id()))
-            .with_inner_size([w, h])
-            .with_min_inner_size([960.0, 640.0])
-            .with_icon(Arc::new(ui::app_icon())),
+        viewport,
         // три вікна (головне, субтитри, панель) малюються в одному потоці; з vsync кожне чекало б
         // на кадр монітора по черзі, і інтерфейс «підвисав». egui і так малює лише за потреби.
         vsync: false,

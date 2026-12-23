@@ -60,6 +60,8 @@ pub fn default_output_dir() -> PathBuf {
 pub struct Settings {
     // інтерфейс
     pub ui_lang: String,
+    /// системна рамка й заголовок вікна замість вбудованих кнопок (потрібен перезапуск)
+    pub native_titlebar: bool,
     /// ділитися живим транскриптом із MCP-сервером strila-mcp (локальний файл знімка)
     pub mcp_live: bool,
     pub dark_theme: bool,
@@ -391,6 +393,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             ui_lang: "uk".into(),
+            native_titlebar: false,
             mcp_live: true,
             dark_theme: true,
             pill_enabled: true,
