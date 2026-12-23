@@ -697,7 +697,14 @@ pub fn synthesize(client: &Client, o: &DubOpts, tr: &Transcript, out_wav: &Path,
                             std::thread::sleep(at.saturating_duration_since(Instant::now()).min(std::time::Duration::from_millis(300)));
                         }
                     }
+                    let t_req = Instant::now();
+                    log::debug!("tts request #{k}: phrases {}–{} ({}), {} chars, voice {}, model {}", g[0] + 1, g[g.len() - 1] + 1, g.len(),
+                                joined.chars().count(), voices[g[0]], oc.tts_model);
                     let res = speak(client, &oc, &joined, &voices[g[0]], tmp, cancel);
+                    match &res {
+                        Ok(pcm) => log::debug!("tts request #{k}: OK, {:.1} s of audio in {} ms", pcm.len() as f32 / TTS_RATE as f32, t_req.elapsed().as_millis()),
+                        Err(e) => log::debug!("tts request #{k}: failed after {} ms: {}", t_req.elapsed().as_millis(), short_reason(e)),
+                    }
                     if cloud && res.is_ok() { usage_update(|u| *u.used.entry(oc.tts_model.clone()).or_default() += 1); }
                     match res {
                         Ok(pcm) => {

@@ -555,31 +555,53 @@ impl App {
         }
     }
 
-    /// Вікно з журналом одного етапу (правий клік на блоці).
+    /// Вікно з журналом одного етапу: коротко (події етапу) або докладно (кожен запит, повтор, помилка).
     pub(super) fn trn_step_log_window(&mut self, ctx: &egui::Context, p: &Pal, st: &crate::transcribe::JobState) {
         let Some(id) = self.trn_log_step.clone() else { return };
-        let lines: Vec<String> = st.steps.iter().find(|s| s.id == id).map(|s| s.log.clone()).unwrap_or_default();
+        let step = st.steps.iter().find(|s| s.id == id);
+        let short: Vec<String> = step.map(|s| s.log.clone()).unwrap_or_default();
+        let detail: Vec<String> = step.map(|s| s.detail_log.clone()).unwrap_or_default();
+        let mode_id = egui::Id::new("wf-log-mode");
+        let filter_id = egui::Id::new("wf-log-filter");
+        let mut mode: String = ctx.data(|d| d.get_temp(mode_id)).unwrap_or_else(|| "short".to_string());
+        let mut filter: String = ctx.data(|d| d.get_temp(filter_id)).unwrap_or_default();
         let mut open = true;
         egui::Window::new(tf("wf.log_title", &[&t(&format!("wf.{id}"))]))
             .id(egui::Id::new("wf-step-log"))
             .open(&mut open)
-            .default_size([560.0, 340.0])
+            .default_size([720.0, 440.0])
             .resizable(true)
             .collapsible(false)
             .show(ctx, |ui| {
-                if lines.is_empty() {
-                    hint(ui, p, t("wf.log_empty"));
+                ui.horizontal(|ui| {
+                    let opts = [("short", tf("wf.log_short", &[&short.len()])), ("detail", tf("wf.log_detail", &[&detail.len()]))];
+                    segmented(ui, p, &mut mode, &opts, None);
+                    ui.add(egui::TextEdit::singleline(&mut filter).margin(egui::Margin::symmetric(8, 5)).hint_text(t("wf.log_filter")).desired_width(200.0));
+                });
+                ui.add_space(6.0);
+                let lines = if mode == "detail" { &detail } else { &short };
+                let f = filter.to_lowercase();
+                let shown: Vec<&String> = lines.iter().filter(|l| f.is_empty() || l.to_lowercase().contains(&f)).collect();
+                if shown.is_empty() {
+                    hint(ui, p, if mode == "detail" { t("wf.log_detail_empty") } else { t("wf.log_empty") });
                 } else {
-                    egui::ScrollArea::vertical().stick_to_bottom(true).max_height(300.0).show(ui, |ui| {
-                        for l in &lines {
-                            ui.add(egui::Label::new(RichText::new(l).font(mono(11.5)).color(p.text2)).wrap());
+                    egui::ScrollArea::vertical().stick_to_bottom(true).max_height(ui.available_height() - 44.0).auto_shrink([false, false]).show_rows(ui, 18.0, shown.len(), |ui, range| {
+                        for l in &shown[range] {
+                            let col = if l.contains(" ERROR ") || l.contains("error") || l.contains("failed") { p.err }
+                                      else if l.contains(" WARN ") { p.warn } else if l.contains(" DEBUG ") { p.text3 } else { p.text2 };
+                            ui.add(egui::Label::new(RichText::new(l.as_str()).font(mono(11.0)).color(col)).truncate()).on_hover_text(l.as_str());
                         }
                     });
                 }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if button(ui, p, Some(Icon::Document), t("wf.log_copy"), 0, 0.0, 28.0).clicked() {
-                        ui.ctx().copy_text(lines.join("\n"));
+                        ui.ctx().copy_text(shown.iter().map(|x| x.as_str()).collect::<Vec<_>>().join("\n"));
+                    }
+                    if let Some(folder) = st.folder.as_ref().map(|f| f.join("logs")).filter(|d| d.is_dir()) {
+                        if button(ui, p, Some(Icon::Folder), t("wf.log_folder"), 0, 0.0, 28.0).on_hover_text(t("wf.log_folder_tip")).clicked() {
+                            let _ = open::that(folder);
+                        }
                     }
                     if button(ui, p, Some(Icon::Refresh), t("wf.restart_here"), 1, 0.0, 28.0).clicked() {
                         let running = self.trn_job.state.lock().unwrap().running;
@@ -587,6 +609,7 @@ impl App {
                     }
                 });
             });
+        ctx.data_mut(|d| { d.insert_temp(mode_id, mode); d.insert_temp(filter_id, filter); });
         if !open {
             self.trn_log_step = None;
         }

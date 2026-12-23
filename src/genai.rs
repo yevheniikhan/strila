@@ -283,7 +283,10 @@ impl Client {
     fn post_json_stall(&self, url: &str, body: &Value, stall: Duration) -> R<Value> {
         let mut delay = 2;
         let mut last = ApiError::net("no attempt");
-        for _ in 0..4 {
+        // докладний журнал запиту: модель, розмір, час, токени, повтори
+        let what = url.rsplit('/').next().unwrap_or(url).to_string();
+        let size = body.to_string().len();
+        for attempt in 0..4 {
             if self.cancelled() { return Err(Self::cancel_err()); }
             // запит іде в окремому потоці: скасування не чекає довгої генерації (відповідь просто відкидається)
             let (tx, rx) = std::sync::mpsc::channel();
@@ -309,8 +312,16 @@ impl Client {
                 }
             };
             match res {
-                Ok(v) => return Ok(v),
+                Ok(v) => {
+                    let u = &v["usageMetadata"];
+                    log::debug!("genai {what}: {size} B → OK in {} ms, tokens in {} out {}{}", started.elapsed().as_millis(),
+                                u["promptTokenCount"].as_u64().unwrap_or(0), u["candidatesTokenCount"].as_u64().unwrap_or(0),
+                                if attempt > 0 { format!(", attempt {}", attempt + 1) } else { String::new() });
+                    return Ok(v);
+                }
                 Err(e) => {
+                    log::debug!("genai {what}: {size} B → error after {} ms (attempt {}): {}", started.elapsed().as_millis(), attempt + 1,
+                                e.to_string().chars().take(300).collect::<String>());
                     last = e;
                     if !last.retryable() {
                         return Err(last);

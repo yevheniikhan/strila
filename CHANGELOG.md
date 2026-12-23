@@ -3,6 +3,21 @@
 All notable changes to STRILA are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **Pill buttons work again**: the drag area lay over the buttons and took their clicks, and the hover label moved the pill under the cursor. Cards above the pill are centred and shown one at a time.
+- **Dubbing no longer stops at the daily TTS limit.** Requests are paced (10 a minute per model by default) and counted per Google day across runs; models used up today are skipped at once; phrase groups grow (up to 6000 characters, and all speakers in one voice if needed) so a video fits what is left. When every model is used up, the job waits for the reset and voices only the rest; "Try now" and "Assemble with silence" are there too. Phrases with nothing to say ("[music]", "...") are silence by design, not failures.
+- **Stop is immediate**: the translated voice stops at once while the last phrases are written in the background; the button shows "Stopping…".
+- The Transcription page no longer shows the steps and the progress twice.
+
+### Added
+- **Scenarios** (new sidebar tab): the video pipeline as a node canvas. Every step can be switched off (subtitles only, no translation), editor passes are added with "+", five ready scenarios (subtitles only, translated subtitles, dubbing, dubbing double-checked, notes and summaries), and the running job shows its state on the nodes. Quality tiers now choose models only.
+- **Glossaries** (new sidebar tab): the conversation glossary, your own glossaries and those built during video recognition in one place; edit pairs, add to the main glossary, use for videos, export and import DeepL CSV/TSV, and build a glossary from documents (PPTX, DOCX, XLSX, PDF, TXT) with equivalents found in authoritative sources (IATE, UNTERM, legislation, official websites) through Google Search.
+- **Pill menu**: modes, start and stop, direction, voice on/off with volume, where your typed lines go, widget view and size.
+- **Frameless window** with macOS-style close, minimise and maximise buttons; drag by the sidebar header or the toolbar, resize from the edges. Settings › Sessions › Window brings back the system frame.
+- **Detailed step logs**: every model request with size, time, tokens and retries, every voicing request, in the step log window (summary or detailed, with a filter) and in `logs/job.log` in the result folder.
+
 ## [0.9.1-beta] - 2026-12-22
 
 ### New look, in the spirit of Linear

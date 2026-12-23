@@ -332,9 +332,9 @@ impl App {
             ui.add_enabled_ui(!running, |ui| self.sc_node_props(ui, p, &mut s, nd.id));
             // журнал етапу (повний, з кожним запитом), якщо завдання вже йшло
             if let Some(step) = nd.step {
-                if let Some(x) = st.steps.iter().find(|x| x.id == step).filter(|x| !x.log.is_empty()) {
+                if let Some(x) = st.steps.iter().find(|x| x.id == step).filter(|x| !x.log.is_empty() || !x.detail_log.is_empty()) {
                     ui.add_space(6.0);
-                    if button(ui, p, Some(Icon::List), &tf("sc.log_n", &[&x.log.len()]), 0, 0.0, 28.0).clicked() {
+                    if button(ui, p, Some(Icon::List), &tf("sc.log_n", &[&(x.log.len() + x.detail_log.len())]), 0, 0.0, 28.0).clicked() {
                         self.trn_log_step = Some(step.to_string());
                     }
                 }

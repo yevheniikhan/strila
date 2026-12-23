@@ -596,9 +596,30 @@ impl Job {
         self.resume.store(false, Ordering::Relaxed);
         let (st, cancel, resume) = (self.state.clone(), self.cancel.clone(), self.resume.clone());
         let resumable = spec.resume && spec.folder.is_none() && source_key(&spec.source).is_some();
+        // докладний журнал: усе, що програма пише в журнал під час завдання, іде в журнал поточного етапу
+        // і в файл logs/job.log у теці результату
+        {
+            let st = st.clone();
+            crate::logging::set_tap(Some(Box::new(move |line: &str| {
+                let Ok(mut g) = st.try_lock() else { return };
+                let cur = g.current_step.clone();
+                if let Some(s) = g.steps.iter_mut().find(|s| s.id == cur) {
+                    if s.detail_log.len() < 20_000 { s.detail_log.push(line.to_string()); }
+                }
+                if let Some(f) = g.folder.clone() {
+                    let dir = f.join("logs");
+                    let _ = std::fs::create_dir_all(&dir);
+                    use std::io::Write;
+                    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("job.log")) {
+                        let _ = writeln!(file, "[{cur}] {line}");
+                    }
+                }
+            })));
+        }
         std::thread::Builder::new().name("transcribe".into()).spawn(move || {
             let ctx = Ctx { st: &st, cancel: &cancel, resume: &resume };
             let r = run(&spec, &key, &ctx);
+            crate::logging::set_tap(None);
             let mut g = st.lock().unwrap();
             g.running = false;
             g.waiting = None;

@@ -59,6 +59,15 @@ pub fn log_file() -> PathBuf {
     logs_dir().join("app.log")
 }
 
+/// Перехоплювач журналу для завдання, що йде зараз: отримує всі записи програми (і налагоджувальні),
+/// щоб у кожного етапу був докладний журнал. Одночасно діє один.
+type Tap = Box<dyn Fn(&str) + Send + Sync>;
+static TAP: Mutex<Option<Tap>> = Mutex::new(None);
+
+pub fn set_tap(tap: Option<Tap>) {
+    *TAP.lock().unwrap() = tap;
+}
+
 struct FileLogger {
     file: Mutex<Option<File>>,
 }
@@ -97,6 +106,13 @@ impl log::Log for FileLogger {
     }
 
     fn log(&self, r: &log::Record) {
+        if r.metadata().target().starts_with("strila") && r.level() <= log::Level::Debug {
+            if let Ok(g) = TAP.try_lock() {
+                if let Some(tap) = g.as_ref() {
+                    tap(&format!("{} {:<5} {}", chrono::Local::now().format("%H:%M:%S%.3f"), r.level(), redact(&r.args().to_string())));
+                }
+            }
+        }
         if !self.enabled(r.metadata()) {
             return;
         }
