@@ -127,7 +127,7 @@ pub fn strong(size: f32) -> FontId {
 pub enum Icon {
     Play, Stop, Pause, Swap, Speaker, Mute, Subtitles, Panel, Key, Mic, Clock, Document, List, Folder,
     Export, Plus, Close, External, Contrast, Grip, Rotate, Refresh, Plug, Tone, ChevronDown, ChevronRight, MicOff, Duplex,
-    Keyboard, Headphones, Search, Wave, Pill, More,
+    Keyboard, Headphones, Search, Wave, Pill, More, Flow, Book, Import,
 }
 
 fn arc(c: Pos2, r: f32, a0: f32, a1: f32, n: usize) -> Vec<Pos2> {
@@ -270,6 +270,22 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, col: Color32)
             poly(arc(p(8.0, 9.0), 5.5 * s, std::f32::consts::PI, 2.0 * std::f32::consts::PI, 14));
             painter.rect_filled(Rect::from_min_max(p(1.8, 8.6), p(4.6, 13.6)), 1.0 * s, col);
             painter.rect_filled(Rect::from_min_max(p(11.4, 8.6), p(14.2, 13.6)), 1.0 * s, col);
+        }
+        Icon::Flow => {
+            // три вузли, з'єднані лініями
+            painter.rect_stroke(Rect::from_min_max(p(1.5, 2.0), p(6.0, 6.5)), 1.2 * s, st, egui::StrokeKind::Middle);
+            painter.rect_stroke(Rect::from_min_max(p(10.0, 9.5), p(14.5, 14.0)), 1.2 * s, st, egui::StrokeKind::Middle);
+            painter.rect_stroke(Rect::from_min_max(p(10.0, 2.0), p(14.5, 6.5)), 1.2 * s, st, egui::StrokeKind::Middle);
+            line(p(6.0, 4.25), p(10.0, 4.25));
+            poly(vec![p(3.75, 6.5), p(3.75, 11.75), p(10.0, 11.75)]);
+        }
+        Icon::Book => {
+            poly(vec![p(8.0, 4.0), p(5.0, 2.8), p(2.0, 3.0), p(2.0, 13.0), p(5.0, 12.8), p(8.0, 14.0), p(11.0, 12.8), p(14.0, 13.0), p(14.0, 3.0), p(11.0, 2.8), p(8.0, 4.0)]);
+            line(p(8.0, 4.0), p(8.0, 14.0));
+        }
+        Icon::Import => {
+            line(p(8.0, 2.0), p(8.0, 10.0)); poly(vec![p(4.8, 7.0), p(8.0, 10.2), p(11.2, 7.0)]);
+            poly(vec![p(2.5, 10.5), p(2.5, 13.5), p(13.5, 13.5), p(13.5, 10.5)]);
         }
         Icon::More => {
             for x in [3.5, 8.0, 12.5] { painter.circle_filled(p(x, 8.0), 1.4 * s, col); }

@@ -5,8 +5,10 @@ use crate::i18n::{self, set_lang, t, tf};
 use egui::{Color32, Margin, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
 /// Сторінки, що відкриваються в центрі замість транскрипту; решта (налаштування) висувається праворуч.
-pub(super) const MAIN_PAGES: [(Page, Icon, &str); 4] = [
+pub(super) const MAIN_PAGES: [(Page, Icon, &str); 6] = [
     (Page::Transcribe, Icon::Tone, "nav.transcribe"),
+    (Page::Scenarios, Icon::Flow, "nav.scenarios"),
+    (Page::Glossaries, Icon::Book, "nav.glossaries"),
     (Page::Duplex, Icon::Duplex, "nav.duplex"),
     (Page::Speak, Icon::Keyboard, "nav.speak"),
     (Page::Dialogue, Icon::Document, "nav.dialogue"),
@@ -177,7 +179,9 @@ impl App {
         let title = MAIN_PAGES.iter().find(|(pg, _, _)| *pg == page).map(|(_, _, k)| t(k)).unwrap_or("");
         egui::ScrollArea::vertical().id_salt(("main", page as u8)).auto_shrink([false, false]).show(ui, |ui| {
             let w = ui.available_width();
-            let col = w.clamp(320.0, 860.0);
+            // полотно сценаріїв і таблиця глосаріїв займають усю ширину
+            let wide = matches!(page, Page::Scenarios | Page::Glossaries);
+            let col = if wide { w } else { w.clamp(320.0, 860.0) };
             let side = ((w - col) / 2.0).max(0.0);
             ui.horizontal(|ui| {
                 ui.add_space(side + 28.0);
@@ -191,6 +195,8 @@ impl App {
                         Page::Duplex => self.page_duplex(ui, p),
                         Page::Speak => self.page_speak(ui, p),
                         Page::Dialogue => self.page_dialogue(ui, p),
+                        Page::Scenarios => self.page_scenarios(ui, p),
+                        Page::Glossaries => self.page_glossaries(ui, p),
                         _ => {}
                     }
                     if detail_footer(ui, p) {

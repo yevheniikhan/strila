@@ -15,26 +15,17 @@ pub const PRESETS: &[&str] = &["local", "economy", "standard", "premium"];
 /// Застосовує сценарій до налаштувань перекладу відео. Моделі етапів беруться з каталогу
 /// (оновлюється без нової версії програми), решта параметрів задана тут.
 pub fn apply(s: &mut Settings, preset: &str) {
-    let stems = crate::stems::AVAILABLE;
+    // рівень якості визначає рушії й моделі; які етапи виконувати, вирішує сценарій ([`crate::scenario`])
     let preset = if PRESETS.contains(&preset) { preset } else { "standard" };
     let m = crate::catalog::preset(preset);
     let set = |dst: &mut String, v: &str| if !v.is_empty() { *dst = v.to_string() };
     s.trn_preset = preset.to_string();
-    s.trn_translate = true;
-    s.trn_dub = true;
     s.trn_timestamps = true;
     s.trn_smart = false;
     if preset == "local" {
         s.trn_engine = "whisper".into();
-        s.trn_diarization = false;
-        s.trn_proofread = false;
-        s.trn_auto_glossary = false;
-        s.trn_gloss_pause = false;
         s.trn_translate_engine = "local".into();
-        s.trn_review = false;
         s.trn_tts_engine = "local".into();
-        s.trn_voice_design = false;
-        s.trn_bg_separate = stems;
         s.trn_max_speed = 1.3;
         set(&mut s.local_llm_model, &m.llm);
         set(&mut s.local_tts_model, &m.tts);
@@ -42,49 +33,37 @@ pub fn apply(s: &mut Settings, preset: &str) {
     }
     s.trn_engine = "gemini".into();
     s.trn_translate_engine = "gemini".into();
-    s.trn_tts_engine = "gemini".into();
-    s.trn_auto_glossary = true;
+    if s.trn_tts_engine != "live" { s.trn_tts_engine = "gemini".into(); }
     set(&mut s.trn_asr_model, &m.asr);
     set(&mut s.trn_gloss_model, &m.glossary);
     set(&mut s.trn_proof_model, &m.proofread);
     set(&mut s.trn_translate_model, &m.translate);
     set(&mut s.trn_voice_model, &m.voices);
     set(&mut s.trn_tts_model, &m.tts);
-    let (diar, proof, search, gsearch, pause, think, review, voices, bg, speed) = match preset {
-        "economy" => (false, false, false, false, false, "low", false, false, false, 1.3),
-        "premium" => (true, true, true, true, true, "high", true, true, stems, 1.25),
-        _ => (true, true, false, true, false, "medium", false, false, stems, 1.3),
+    let (search, gsearch, think, speed) = match preset {
+        "economy" => (false, false, "low", 1.3),
+        "premium" => (true, true, "high", 1.25),
+        _ => (false, true, "medium", 1.3),
     };
-    s.trn_diarization = diar;
-    s.trn_proofread = proof;
     s.trn_search = search;
     s.trn_gloss_search = gsearch;
-    s.trn_gloss_pause = pause;
     s.trn_thinking = think.into();
-    s.trn_review = review;
-    s.trn_voice_design = voices;
-    s.trn_bg_separate = bg;
     s.trn_max_speed = speed;
 }
 
-/// Який сценарій відповідає поточним налаштуванням (None: змінено вручну).
+/// Який рівень якості відповідає поточним налаштуванням (None: змінено вручну).
 pub fn current(s: &Settings) -> Option<&'static str> {
     PRESETS.iter().copied().find(|p| {
         let mut x = s.clone();
         apply(&mut x, p);
         let local_tr = x.trn_translate_engine == "local";
         let local_tts = x.trn_tts_engine == "local";
-        x.trn_engine == s.trn_engine && x.trn_diarization == s.trn_diarization && x.trn_proofread == s.trn_proofread
-            && x.trn_auto_glossary == s.trn_auto_glossary && x.trn_gloss_pause == s.trn_gloss_pause
-            && x.trn_translate_engine == s.trn_translate_engine && x.trn_review == s.trn_review
-            && x.trn_tts_engine == s.trn_tts_engine && x.trn_voice_design == s.trn_voice_design
-            && x.trn_bg_separate == s.trn_bg_separate
-            && (local_tr || x.trn_translate_model == s.trn_translate_model)
-            && (local_tts || x.trn_tts_model == s.trn_tts_model)
-            && (!x.trn_proofread || x.trn_proof_model == s.trn_proof_model)
-            && (!x.trn_auto_glossary || x.trn_gloss_model == s.trn_gloss_model)
+        x.trn_engine == s.trn_engine && x.trn_translate_engine == s.trn_translate_engine
+            && (x.trn_tts_engine == s.trn_tts_engine || (!local_tts && s.trn_tts_engine == "live"))
+            && (local_tr || (x.trn_translate_model == s.trn_translate_model && x.trn_thinking == s.trn_thinking))
+            && (local_tts || s.trn_tts_engine == "live" || x.trn_tts_model == s.trn_tts_model)
             && (x.trn_engine == "whisper" || x.trn_asr_model == s.trn_asr_model)
-            && (!x.trn_voice_design || x.trn_voice_model == s.trn_voice_model)
+            && (local_tr || x.trn_proof_model == s.trn_proof_model && x.trn_gloss_model == s.trn_gloss_model)
     })
 }
 
@@ -113,6 +92,10 @@ fn think(level: &str) -> f64 {
 /// Орієнтовна вартість хвилини відео, USD: (за чинними цінами, після оголошеної зміни цін).
 /// Розрахунок: ~160 слів мовлення на хвилину, переклад частинами з оглядом тексту, 25 аудіотокенів на секунду озвучки.
 pub fn estimate(s: &Settings) -> (f64, f64) {
+    // усе локально: етапи Gemini у такому завданні не виконуються, тож і не коштують
+    if s.trn_engine == "whisper" && s.trn_translate_engine == "local" && (s.trn_tts_engine == "local" || !s.trn_dub) {
+        return (0.0, 0.0);
+    }
     let one = |later: bool| -> f64 {
         let mut usd = 0.0;
         let tok = |model: &str, i: f64, o: f64| { let (pi, po) = price(model, later); (i * pi + o * po) / 1e6 };
@@ -384,7 +367,7 @@ pub(crate) mod tests {
             last = now;
         }
         assert_eq!(estimate({ apply(&mut s, "local"); &s }).0, 0.0);
-        s.trn_review = !s.trn_review;
+        s.trn_tts_engine = "gemini".into();
         assert_eq!(current(&s), None);
     }
 

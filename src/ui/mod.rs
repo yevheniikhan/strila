@@ -5,6 +5,8 @@ pub mod overlay;
 pub mod state;
 mod duplex_page;
 mod pill;
+mod scenarios_page;
+mod glossary_page;
 mod shell;
 mod speak_page;
 mod speak_widget;
@@ -71,14 +73,15 @@ pub(crate) fn lang_combo_opt(ui: &mut egui::Ui, id: &str, value: &mut String, ex
 const TRANSCRIPT_TAIL: usize = 300;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Page { Connection, Audio, Subtitles, Session, Dialogue, Transcribe, Duplex, Speak, Log }
+enum Page { Connection, Audio, Subtitles, Session, Dialogue, Transcribe, Duplex, Speak, Log, Scenarios, Glossaries }
 
 impl Page {
-    fn all() -> [(Page, Icon, &'static str); 9] {
+    fn all() -> [(Page, Icon, &'static str); 11] {
         [(Page::Connection, Icon::Key, "nav.connection"), (Page::Audio, Icon::Mic, "nav.audio"),
          (Page::Subtitles, Icon::Subtitles, "nav.subtitles"), (Page::Session, Icon::Clock, "nav.sessions"),
          (Page::Dialogue, Icon::Document, "nav.dialogue"), (Page::Transcribe, Icon::Tone, "nav.transcribe"),
-         (Page::Duplex, Icon::Duplex, "nav.duplex"), (Page::Speak, Icon::Keyboard, "nav.speak"), (Page::Log, Icon::List, "nav.log")]
+         (Page::Duplex, Icon::Duplex, "nav.duplex"), (Page::Speak, Icon::Keyboard, "nav.speak"), (Page::Log, Icon::List, "nav.log"),
+         (Page::Scenarios, Icon::Flow, "nav.scenarios"), (Page::Glossaries, Icon::Book, "nav.glossaries")]
     }
 }
 
@@ -133,6 +136,8 @@ pub struct App {
     /// розмова Gemini Live Duplex
     dx: duplex_page::DxShared,
     dx_session: Option<crate::duplex::Session>,
+    /// сторінка «Глосарії»
+    gl: glossary_page::GlState,
 }
 
 /// Піктограма вікна й панелі задач: білий квадрат із чорним знаком «еквалайзер» і тонкою сірою рамкою,
@@ -184,7 +189,7 @@ impl App {
             trn_job: Default::default(), tool_msg: Default::default(), tool_busy: Default::default(), tool_versions: None,
             wh_catalog: Default::default(), dl_cancel: Default::default(), purge_confirm: false, upd: Default::default(),
             gloss_from_text: false, gloss_result: Default::default(), duck_test: Default::default(),
-            mqtt_password, mqtt2_password, key_check: Default::default(), local_probe: Default::default(), ltts_busy: Default::default(), ltts_log: Default::default(), ltts_cancel: Default::default(), key_session_prev: false, trn_pending_restart: None, trn_log_step: None,
+            mqtt_password, mqtt2_password, key_check: Default::default(), local_probe: Default::default(), ltts_busy: Default::default(), ltts_log: Default::default(), ltts_cancel: Default::default(), key_session_prev: false, trn_pending_restart: None, trn_log_step: None, gl: Default::default(),
             dx: Default::default(), dx_session: None,
         };
         app.key_session_prev = app.sh.settings.lock().unwrap().key_session_only;
@@ -207,7 +212,7 @@ impl App {
         if let Ok(p) = std::env::var("STRILA_PAGE") {
             let pg = match p.as_str() {
                 "connection" => Some(Page::Connection), "audio" => Some(Page::Audio), "subtitles" => Some(Page::Subtitles),
-                "session" => Some(Page::Session), "dialogue" => Some(Page::Dialogue), "transcribe" => Some(Page::Transcribe), "duplex" => Some(Page::Duplex), "speak" => Some(Page::Speak),
+                "session" => Some(Page::Session), "dialogue" => Some(Page::Dialogue), "transcribe" => Some(Page::Transcribe), "scenarios" => Some(Page::Scenarios), "glossaries" => Some(Page::Glossaries), "duplex" => Some(Page::Duplex), "speak" => Some(Page::Speak),
                 "log" => Some(Page::Log), _ => None,
             };
             self.insp = None;
@@ -862,6 +867,8 @@ impl App {
                         Page::Duplex => self.page_duplex(ui, p),
                         Page::Speak => self.page_speak(ui, p),
                         Page::Log => self.page_log(ui, p),
+                        Page::Scenarios => self.page_scenarios(ui, p),
+                        Page::Glossaries => self.page_glossaries(ui, p),
                     }
                     if detail_footer(ui, p) {
                         let mut g = self.sh.settings.lock().unwrap();

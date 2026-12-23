@@ -299,10 +299,18 @@ impl App {
             preview.trn_source = "url".into();
             preview.trn_url = "https://example.org/video".into();
         }
+        // етапи показує полотно «Сценарії»; тут лише короткий ланцюжок і перехід туди
         if let Ok(spec) = self.trn_spec(&preview) {
             ui.add_space(2.0);
-            let label = match crate::vtx::current(s) { Some(id) => t(&format!("vt.p_{id}")).to_string(), None => t("vt.custom").to_string() };
-            self.trn_workflow(ui, p, &crate::vtx::plan(&spec), &format!("{} · {}", t("wf.planned"), label), false);
+            let chain: Vec<String> = crate::vtx::plan(&spec).iter().map(|x| t(&format!("wf.{}", x.id)).to_string()).collect();
+            let sc = match crate::scenario::current(s) { Some(id) => t(&format!("sc.p_{id}")).to_string(), None => t("sc.custom").to_string() };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(format!("{}: {sc}", t("sc.current"))).font(semibold(12.5)).color(p.text));
+                ui.label(RichText::new(chain.join(" → ")).font(ui_font(12.0)).color(p.text3));
+            });
+            if button(ui, p, Some(Icon::Flow), t("sc.open"), 0, 0.0, 28.0).clicked() {
+                self.go(Some(super::Page::Scenarios));
+            }
             ui.add_space(4.0);
         }
         row(ui, p, "", |ui| switch(ui, &mut s.trn_resume, t("vt.resume")));
@@ -548,7 +556,7 @@ impl App {
     }
 
     /// Вікно з журналом одного етапу (правий клік на блоці).
-    fn trn_step_log_window(&mut self, ctx: &egui::Context, p: &Pal, st: &crate::transcribe::JobState) {
+    pub(super) fn trn_step_log_window(&mut self, ctx: &egui::Context, p: &Pal, st: &crate::transcribe::JobState) {
         let Some(id) = self.trn_log_step.clone() else { return };
         let lines: Vec<String> = st.steps.iter().find(|s| s.id == id).map(|s| s.log.clone()).unwrap_or_default();
         let mut open = true;
@@ -1031,6 +1039,21 @@ impl App {
     }
 
     pub(super) fn trn_spec(&self, s: &Settings) -> Result<JobSpec, String> {
+        // повністю локальний рівень: етапи, що потребують Gemini, не виконуються (ключ туди не йде)
+        let local_copy;
+        let s = if s.trn_engine == "whisper" && s.trn_translate_engine == "local" {
+            let mut x = s.clone();
+            x.trn_auto_glossary = false;
+            x.trn_gloss_pause = false;
+            x.trn_proofread = false;
+            x.trn_review = false;
+            x.trn_voice_design = false;
+            x.trn_diarization = false;
+            x.trn_summary_short = false;
+            x.trn_summary_detailed = false;
+            local_copy = x;
+            &local_copy
+        } else { s };
         let source = match s.trn_source.as_str() {
             "url" => {
                 if s.trn_url.trim().is_empty() { return Err(t("trn.need_url").into()); }
@@ -1190,11 +1213,13 @@ impl App {
             }
         });
         let st = self.trn_job.state.lock().unwrap().clone();
-        if running || st.progress > 0.0 || st.error.is_some() {
+        // хід і помилку вже показує розділ «Хід виконання» вгорі сторінки, коли там є етапи
+        let shown_above = !st.steps.is_empty();
+        if !shown_above && (running || st.progress > 0.0 || st.error.is_some()) {
             ui.add_space(6.0);
             ui.add(egui::ProgressBar::new(st.progress).desired_width(ui.available_width()).text(RichText::new(&st.stage).font(ui_font(11.5))));
         }
-        if let Some(e) = &st.error {
+        if let Some(e) = st.error.as_ref().filter(|_| !shown_above) {
             ui.label(RichText::new(e).font(ui_font(12.0)).color(p.err));
         }
         for l in st.log.iter().rev().take(6).rev() {

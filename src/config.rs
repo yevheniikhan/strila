@@ -443,7 +443,7 @@ impl Default for Settings {
             trn_target_lang: "uk".into(),
             trn_review: true,
             trn_review_extra: 0,
-            trn_scenario: "dub".into(),
+            trn_scenario: String::new(),
             trn_tts_model: "gemini-3.8-flash-tts".into(),
             trn_tts_voice: "Charon".into(),
             trn_speaker_voices: "Charon, Kore, Iapetus, Erinome".into(),

@@ -16,6 +16,8 @@ pub mod i18n;
 pub mod livedub;
 pub mod livetx;
 pub mod mcp;
+pub mod scenario;
+pub mod glossary;
 pub mod localtts;
 pub mod logging;
 pub mod meeting;
