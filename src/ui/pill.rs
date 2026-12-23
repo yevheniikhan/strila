@@ -87,6 +87,125 @@ fn hms(secs: f64) -> String {
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
 
+/// Розміщує картку по центру вікна за її шириною з попереднього кадру й запам'ятовує найширшу.
+fn centered<R>(ui: &mut egui::Ui, key: &str, maxw: &std::cell::Cell<f32>, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let id = egui::Id::new(("pill-w", key));
+    let last: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+    let pad = ((ui.available_width() - last) / 2.0).max(0.0).floor();
+    let ir = ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.add_space(pad);
+        add(ui)
+    });
+    let w = ir.response.rect.width() - pad;
+    ui.data_mut(|d| d.insert_temp(id, w));
+    maxw.set(maxw.get().max(w));
+    if (w - last).abs() > 0.5 { ui.ctx().request_repaint(); }
+    ir.inner
+}
+
+const MENU_W: f32 = 300.0;
+const ROW_HOVER: Color32 = Color32::from_rgb(0x22, 0x23, 0x28);
+const ACCENT: Color32 = Color32::from_rgb(0x70, 0x78, 0xE0);
+
+fn menu_label(ui: &mut egui::Ui, text: &str) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(MENU_W, 26.0), Sense::hover());
+    ui.painter().text(Pos2::new(r.left() + 10.0, r.center().y + 2.0), Align2::LEFT_CENTER, text, semibold(11.5), Color32::from_rgb(0x6A, 0x6D, 0x75));
+}
+
+fn menu_sep(ui: &mut egui::Ui) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(MENU_W, 9.0), Sense::hover());
+    ui.painter().line_segment([Pos2::new(r.left() + 4.0, r.center().y), Pos2::new(r.right() - 4.0, r.center().y)], Stroke::new(1.0_f32, HAIR));
+}
+
+fn menu_key(ui: &egui::Ui, r: Rect, key: &str) {
+    let mut x = r.right() - 8.0;
+    for part in key.split(' ').filter(|k| !k.is_empty()).rev() {
+        let g = ui.painter().layout_no_wrap(part.to_string(), ui_font(10.5), FG2);
+        let w = (g.size().x + 8.0).max(18.0);
+        let kr = Rect::from_min_size(Pos2::new(x - w, r.center().y - 9.0), Vec2::new(w, 18.0));
+        ui.painter().rect(kr, 4.0, Color32::from_rgb(0x1E, 0x1F, 0x23), Stroke::new(1.0_f32, HAIR), egui::StrokeKind::Inside);
+        ui.painter().galley(Pos2::new(kr.center().x - g.size().x / 2.0, kr.center().y - g.size().y / 2.0), g, FG2);
+        x -= w + 3.0;
+    }
+}
+
+/// Пункт меню: значок, назва, клавіші праворуч. Повертає, чи натиснули.
+fn menu_item(ui: &mut egui::Ui, icon: Icon, label: &str, key: &str, on: bool) -> bool {
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(MENU_W, 32.0), Sense::click());
+    if resp.hovered() { ui.painter().rect_filled(r, 6.0, ROW_HOVER); }
+    let ic = if icon == Icon::Stop { RED } else if on { FG } else { FG2 };
+    paint_icon(ui.painter(), Rect::from_center_size(Pos2::new(r.left() + 18.0, r.center().y), Vec2::splat(14.0)), icon, ic);
+    ui.painter().text(Pos2::new(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, ui_font(13.0), FG);
+    menu_key(ui, r, key);
+    resp.clicked()
+}
+
+/// Перемикач у рядку меню. Повертає, чи змінився.
+fn menu_switch(ui: &mut egui::Ui, label: &str, key: &str, on: &mut bool) -> bool {
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(MENU_W, 32.0), Sense::click());
+    if resp.hovered() { ui.painter().rect_filled(r, 6.0, ROW_HOVER); }
+    if resp.clicked() { *on = !*on; }
+    let k = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
+    let tr = Rect::from_center_size(Pos2::new(r.left() + 20.0, r.center().y), Vec2::new(24.0, 14.0));
+    let off = Color32::from_rgb(0x30, 0x31, 0x37);
+    let col = Color32::from_rgb(
+        (off.r() as f32 + (ACCENT.r() as f32 - off.r() as f32) * k) as u8,
+        (off.g() as f32 + (ACCENT.g() as f32 - off.g() as f32) * k) as u8,
+        (off.b() as f32 + (ACCENT.b() as f32 - off.b() as f32) * k) as u8);
+    ui.painter().rect_filled(tr, 7.0, col);
+    ui.painter().circle_filled(Pos2::new(tr.left() + 7.0 + 10.0 * k, tr.center().y), 5.0, Color32::WHITE);
+    ui.painter().text(Pos2::new(r.left() + 40.0, r.center().y), Align2::LEFT_CENTER, label, ui_font(13.0), FG);
+    menu_key(ui, r, key);
+    resp.clicked()
+}
+
+/// Повзунок у рядку меню: назва ліворуч, доріжка праворуч, відсотки.
+fn menu_slider(ui: &mut egui::Ui, label: &str, v: &mut f32, min: f32, max: f32) -> bool {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(MENU_W, 32.0), Sense::hover());
+    ui.painter().text(Pos2::new(r.left() + 40.0, r.center().y), Align2::LEFT_CENTER, label, ui_font(13.0), FG2);
+    let track = Rect::from_min_max(Pos2::new(r.left() + 150.0, r.center().y - 2.0), Pos2::new(r.right() - 50.0, r.center().y + 2.0));
+    let hit = ui.interact(track.expand2(Vec2::new(6.0, 10.0)), ui.id().with(("menu-slider", label)), Sense::click_and_drag());
+    let mut changed = false;
+    if let Some(pos) = hit.interact_pointer_pos().filter(|_| hit.dragged() || hit.clicked()) {
+        let k = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
+        let nv = ((min + k * (max - min)) * 20.0).round() / 20.0;
+        if (nv - *v).abs() > f32::EPSILON { *v = nv; changed = true; }
+    }
+    let k = ((*v - min) / (max - min)).clamp(0.0, 1.0);
+    ui.painter().rect_filled(track, 2.0, Color32::from_rgb(0x30, 0x31, 0x37));
+    ui.painter().rect_filled(Rect::from_min_max(track.min, Pos2::new(track.left() + track.width() * k, track.max.y)), 2.0, ACCENT);
+    ui.painter().circle_filled(Pos2::new(track.left() + track.width() * k, track.center().y), if hit.hovered() || hit.dragged() { 6.0 } else { 5.0 }, Color32::WHITE);
+    ui.painter().text(Pos2::new(r.right() - 10.0, r.center().y), Align2::RIGHT_CENTER, format!("{:.0}%", *v * 100.0), mono(11.5), FG2);
+    changed
+}
+
+/// Сегменти на всю ширину меню. Повертає індекс натиснутого (якщо він інший і дозволений).
+fn menu_seg(ui: &mut egui::Ui, labels: &[&str], sel: usize, enabled: impl Fn(usize) -> bool) -> Option<usize> {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(MENU_W, 34.0), Sense::hover());
+    let track = r.shrink2(Vec2::new(4.0, 2.0));
+    ui.painter().rect(track, 7.0, Color32::from_rgb(0x0F, 0x10, 0x12), Stroke::new(1.0_f32, HAIR), egui::StrokeKind::Inside);
+    let w = (track.width() - 4.0) / labels.len() as f32;
+    let mut out = None;
+    for (i, l) in labels.iter().enumerate() {
+        let c = Rect::from_min_size(Pos2::new(track.left() + 2.0 + i as f32 * w, track.top() + 2.0), Vec2::new(w, track.height() - 4.0));
+        let ok = enabled(i);
+        let resp = ui.interact(c, ui.id().with(("menu-seg", labels.len(), labels[0], i)), if ok { Sense::click() } else { Sense::hover() });
+        if i == sel {
+            ui.painter().rect(c, 5.0, Color32::from_rgb(0x26, 0x27, 0x2D), Stroke::new(1.0_f32, HAIR), egui::StrokeKind::Inside);
+        } else if resp.hovered() && ok {
+            ui.painter().rect_filled(c, 5.0, ROW_HOVER);
+        }
+        let col = if i == sel { FG } else if ok { FG2 } else { FG2.gamma_multiply(0.45) };
+        let mut job = egui::text::LayoutJob::simple_singleline(l.to_string(), if i == sel { semibold(12.0) } else { ui_font(12.0) }, col);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(w - 6.0);
+        let g = ui.painter().layout_job(job);
+        ui.painter().galley(Pos2::new(c.center().x - g.size().x / 2.0, c.center().y - g.size().y / 2.0), g, col);
+        if resp.clicked() && i != sel { out = Some(i); }
+    }
+    out
+}
+
 /// Тонкий вертикальний роздільник між групами (інформація | керування).
 fn divider(ui: &mut egui::Ui) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(1.0, 20.0), Sense::hover());
@@ -100,7 +219,7 @@ fn open_main(ctx: &egui::Context) {
 
 fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
     let mut s = sh.settings.lock().unwrap().clone();
-    let before = (s.pill_enabled, s.pill_caption, s.spk_floating, s.pill_x, s.pill_y, s.spk_headphones, s.spk_vmic, s.pill_size.clone());
+    let before = (s.pill_enabled, s.pill_caption, s.spk_floating, s.pill_x, s.pill_y, s.spk_headphones, s.spk_vmic, s.pill_size.clone(), s.spk_translate, s.output_volume);
     {
         let c = ctx.clone();
         sh.speaker.set_on_change(Box::new(move || { c.request_repaint(); c.request_repaint_of(ViewportId::ROOT); }));
@@ -182,9 +301,15 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
     }
     let menu_id = egui::Id::new("pill-menu");
     let mut menu_open: bool = ctx.data(|d| d.get_temp(menu_id)).unwrap_or(false);
-    if menu_open && ctx.input(|i| i.viewport().focused) == Some(false) {
+    // меню закривається, коли вікно пігулки втрачає фокус (клік деінде), але лише на самому переході:
+    // вікно поверх усіх може й не отримати фокус після кліку, і тоді меню не зникало б одразу
+    let focused = ctx.input(|i| i.viewport().focused);
+    let was_key = egui::Id::new("pill-was-focused");
+    let was: Option<bool> = ctx.data(|d| d.get_temp(was_key));
+    if menu_open && was == Some(true) && focused == Some(false) {
         menu_open = false;
     }
+    ctx.data_mut(|d| d.insert_temp(was_key, focused.unwrap_or(false)));
     let hovering = ctx.input(|i| i.pointer.hover_pos().is_some());
     let compose = s.spk_floating;
     let expanded = running || mode != Mode::Idle || hovering || menu_open || compose;
@@ -199,77 +324,88 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
     let compose_a = ctx.animate_bool_with_time(egui::Id::new("pill-compose-a"), compose, 0.18);
     egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(14, 12))).show(ctx, |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(0.0, G);
-        let r = ui.vertical_centered(|ui| {
+        let maxw = std::cell::Cell::new(0.0_f32);
+        let r = ui.vertical(|ui| {
+            let hint_id = egui::Id::new("pill-hint");
             // ---------- меню (над пігулкою, щоб вікно не виходило за низ екрана)
-            if menu_open { ui.scope(|ui| {
+            if menu_open { centered(ui, "menu", &maxw, |ui| {
                 ui.multiply_opacity(menu_a.max(0.05));
-                let fr = egui::Frame::new().fill(Color32::from_rgba_premultiplied(24, 27, 32, 250)).corner_radius(14)
+                let fr = egui::Frame::new().fill(Color32::from_rgb(0x16, 0x17, 0x1A)).corner_radius(12)
                     .stroke(Stroke::new(1.0_f32, HAIR)).inner_margin(egui::Margin::same(6))
-                    .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(110) });
-                fr.show(ui, |ui| {
-                    ui.set_width(280.0);
+                    .shadow(egui::Shadow { offset: [0, 8], blur: 22, spread: 0, color: Color32::from_black_alpha(120) });
+                fr.show(ui, |ui| ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_width(MENU_W);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    let item = |ui: &mut egui::Ui, icon: Icon, label: &str, key: &str, on: bool| -> bool {
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(280.0, 32.0), Sense::click());
-                        if resp.hovered() { ui.painter().rect_filled(rect, 6.0, Color32::from_rgb(0x22, 0x23, 0x28)); }
-                        paint_icon(ui.painter(), Rect::from_center_size(Pos2::new(rect.left() + 18.0, rect.center().y), Vec2::splat(14.0)),
-                                   icon, if on { BLUE } else { FG2 });
-                        ui.painter().text(Pos2::new(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, label, ui_font(13.0), FG);
-                        if !key.is_empty() {
-                            ui.painter().text(Pos2::new(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, key, mono(11.0), FG2);
-                        }
-                        resp.clicked()
-                    };
-                    let sep = |ui: &mut egui::Ui| {
-                        let (rect, _) = ui.allocate_exact_size(Vec2::new(280.0, 9.0), Sense::hover());
-                        ui.painter().line_segment([Pos2::new(rect.left() + 6.0, rect.center().y), Pos2::new(rect.right() - 6.0, rect.center().y)],
-                                                  Stroke::new(1.0_f32, Color32::from_white_alpha(24)));
-                    };
-                    if item(ui, if running_tr { Icon::Stop } else { Icon::Play }, if running_tr { t("pill.stop_translate") } else { t("nav.start_live") }, "F9", false) {
-                        sh.toggle_run(); close_menu = true;
+                    // ---- що запустити: чотири режими й одна кнопка старту
+                    menu_label(ui, t("pill.m_mode"));
+                    let job_key = sh.active_job();
+                    let cur_mode = match job_key { "" => s.live_mode.clone(), "translate" if s.parallel_reverse => "duplex".into(), j => j.to_string() };
+                    let modes = [("translate", t("mode.translate")), ("duplex", t("pill.m_duplex")), ("captions", t("mode.captions")), ("meeting", t("mode.meeting"))];
+                    if let Some(i) = menu_seg(ui, &modes.iter().map(|m| m.1).collect::<Vec<_>>(), modes.iter().position(|m| m.0 == cur_mode).unwrap_or(0),
+                                             |i| job_key.is_empty() || (job_key == "translate" && i <= 1)) {
+                        sh.select_mode(modes[i].0);
+                        s.live_mode = modes[i].0.to_string();
+                        s.parallel_reverse = modes[i].0 == "duplex" || (s.parallel_reverse && modes[i].0 != "translate");
                     }
-                    if item(ui, Icon::Subtitles, if captions { t("pill.stop_captions") } else { t("tog.captions") }, "Ctrl Shift C", captions) {
-                        sh.toggle_captions(); close_menu = true;
+                    ui.add_space(4.0);
+                    let start_label = if running { format!("{} · {}", t("btn.stop"), hms(elapsed)) }
+                                      else { format!("{} · {}", t("btn.start"), modes.iter().find(|m| m.0 == cur_mode).map(|m| m.1).unwrap_or("")) };
+                    if menu_item(ui, if running { Icon::Stop } else { Icon::Play }, &start_label, "F9", running) {
+                        sh.toggle_selected(); close_menu = true;
                     }
-                    if item(ui, Icon::Document, if meeting.is_some() { t("pill.stop_meeting") } else { t("tog.meeting") }, "Ctrl Shift R", meeting.is_some()) {
-                        sh.toggle_meeting(); close_menu = true;
+                    if job != Job::Meeting && job != Job::Captions {
+                        let dir = if s.parallel_reverse { format!("{} ⇄ {}", s.source_lang.to_uppercase(), s.target_lang.to_uppercase()) }
+                                  else { format!("{} → {}", e.source_lang.to_uppercase(), e.target_lang.to_uppercase()) };
+                        if menu_item(ui, Icon::Swap, &format!("{}: {dir}", t("pill.m_dir")), "F8", false) { sh.toggle_direction(); }
                     }
-                    sep(ui);
-                    if item(ui, Icon::Swap, t("cmd.swap"), "F8", false) { sh.toggle_direction(); close_menu = true; }
-                    if item(ui, Icon::Duplex, t("tog.mic"), "F7", s.parallel_reverse) { sh.toggle_mic_reply(); close_menu = true; }
-                    if item(ui, Icon::Subtitles, t("pill.caption"), "", s.pill_caption) { s.pill_caption = !s.pill_caption; close_menu = true; }
-                    let size_name = match s.pill_size.as_str() { "compact" => t("pill.size_compact"), "mini" => t("pill.size_mini"), _ => t("pill.size_full") };
-                    if item(ui, Icon::Pill, &format!("{}: {size_name}", t("pill.size")), "", false) {
-                        s.pill_size = match s.pill_size.as_str() { "full" => "compact", "compact" => "mini", _ => "full" }.into();
+                    menu_sep(ui);
+                    // ---- озвучення: голос перекладу і мої надруковані репліки
+                    menu_label(ui, t("pill.m_voice"));
+                    let mut voice = s.voice_enabled;
+                    if menu_switch(ui, t("pill.m_voice_tr"), "F11", &mut voice) { sh.toggle_voice(); s.voice_enabled = voice; }
+                    if s.voice_enabled {
+                        menu_slider(ui, t("pill.m_volume"), &mut s.output_volume, 0.0, 1.5);
                     }
-                    if item(ui, Icon::Keyboard, t("nav.speak"), "Ctrl Shift Y", compose) {
+                    if menu_item(ui, Icon::Keyboard, t("nav.speak"), "Ctrl Shift Y", compose) {
                         s.spk_floating = !s.spk_floating;
                         if s.spk_floating { ctx.data_mut(|d| d.insert_temp(focus_once, true)); }
                         close_menu = true;
                     }
-                    sep(ui);
-                    if item(ui, Icon::External, t("panel.open_main"), "", false) { open_main(ctx); close_menu = true; }
-                    if item(ui, Icon::Clock, t("pill.hide_hour"), "", false) {
+                    menu_switch(ui, t("pill.m_to_call"), "", &mut s.spk_vmic);
+                    menu_switch(ui, t("pill.m_to_me"), "", &mut s.spk_headphones);
+                    menu_switch(ui, t("pill.m_translate_mine"), "", &mut s.spk_translate);
+                    menu_sep(ui);
+                    // ---- вигляд віджета
+                    menu_label(ui, t("pill.m_view"));
+                    menu_switch(ui, t("pill.caption"), "", &mut s.pill_caption);
+                    let sizes = [("full", t("pill.size_full")), ("compact", t("pill.size_compact")), ("mini", t("pill.size_mini"))];
+                    if let Some(i) = menu_seg(ui, &sizes.iter().map(|x| x.1).collect::<Vec<_>>(), sizes.iter().position(|x| x.0 == s.pill_size).unwrap_or(0), |_| true) {
+                        s.pill_size = sizes[i].0.into();
+                    }
+                    ui.add_space(4.0);
+                    menu_sep(ui);
+                    if menu_item(ui, Icon::External, t("panel.open_main"), "", false) { open_main(ctx); close_menu = true; }
+                    if menu_item(ui, Icon::Clock, t("pill.hide_hour"), "", false) {
                         *HIDE_UNTIL.lock().unwrap() = Some(Instant::now() + Duration::from_secs(3600));
                         close_menu = true;
                     }
-                    if item(ui, Icon::Close, t("pill.off"), "", false) { s.pill_enabled = false; close_menu = true; }
-                });
+                    if menu_item(ui, Icon::Close, t("pill.off"), "", false) { s.pill_enabled = false; close_menu = true; }
+                }));
             }); }
             // ---------- «Написати й озвучити» прямо над пігулкою
-            if compose { ui.scope(|ui| {
+            if compose { centered(ui, "compose", &maxw, |ui| {
                 ui.multiply_opacity(compose_a.max(0.05));
                 let fr = egui::Frame::new().fill(Color32::from_rgb(0x16, 0x17, 0x1A)).stroke(Stroke::new(1.0_f32, HAIR)).corner_radius(12)
                     .inner_margin(egui::Margin::same(12))
                     .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(100) });
-                fr.show(ui, |ui| super::speak_widget::compose_compact(ui, ctx, &p, sh, &mut s));
+                fr.show(ui, |ui| ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| super::speak_widget::compose_compact(ui, ctx, &p, sh, &mut s)));
             }); }
             // ---------- живий текст
             if s.pill_caption && running && !(caption.0.is_empty() && caption.1.is_empty()) {
                 let fr = egui::Frame::new().fill(BG).corner_radius(16).stroke(Stroke::new(1.0_f32, HAIR))
                     .inner_margin(egui::Margin::symmetric(16, 12))
                     .shadow(egui::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(90) });
-                fr.show(ui, |ui| {
+                centered(ui, "caption", &maxw, |ui| fr.show(ui, |ui| ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                     ui.set_width(540.0);
                     ui.spacing_mut().item_spacing.y = 4.0;
                     let tail = |x: &str, n: usize| -> String {
@@ -284,20 +420,27 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                     if !main.is_empty() {
                         ui.add(egui::Label::new(egui::RichText::new(tail(main, 160)).font(ui_font(16.0)).color(FG)).wrap());
                     }
-                });
+                })));
             }
             // ---------- підпис кнопки під курсором: маленька мітка над пігулкою (спливні підказки обрізаються)
-            let hint_id = egui::Id::new("pill-hint");
             let prev_hint: Option<String> = ui.data(|d| d.get_temp::<Option<String>>(hint_id)).flatten();
-            if let Some(h) = prev_hint.as_ref().filter(|_| expanded) {
-                let g = ui.painter().layout_no_wrap(h.clone(), ui_font(12.0), FG);
-                let (r, _) = ui.allocate_exact_size(g.size() + Vec2::new(20.0, 10.0), Sense::hover());
-                ui.painter().rect_filled(r, 7.0, Color32::from_rgb(0x2A, 0x2C, 0x31));
-                ui.painter().galley(r.min + Vec2::new(10.0, 5.0), g, FG);
+            // місце під підпис тримаємо завжди (поки пігулка розгорнута): інакше поява підпису зсувала б
+            // пігулку вниз з-під курсора, і кнопки «тікали» б від миші
+            if expanded {
+                let (slot, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
+                if let Some(h) = prev_hint.as_ref() {
+                    let g = ui.painter().layout_no_wrap(h.clone(), ui_font(12.0), FG);
+                    let r = Rect::from_center_size(slot.center(), g.size() + Vec2::new(20.0, 10.0));
+                    ui.painter().rect_filled(r, 7.0, Color32::from_rgb(0x2A, 0x2C, 0x31));
+                    ui.painter().galley(r.min + Vec2::new(10.0, 5.0), g, FG);
+                }
             }
             // ---------- сама пігулка: стримано, як панелі запису в Loom і Fabric
             if !expanded {
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(64.0, 14.0), Sense::click_and_drag());
+                let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 14.0), Sense::hover());
+                let rect = Rect::from_center_size(row.center(), Vec2::new(64.0, 14.0));
+                let resp = ui.interact(rect, egui::Id::new("pill-mini"), Sense::click_and_drag());
+                maxw.set(maxw.get().max(64.0));
                 let painter = ui.painter();
                 painter.rect_filled(rect, 7.0, BG);
                 painter.rect_stroke(rect, 7.0, Stroke::new(1.0_f32, HAIR), egui::StrokeKind::Inside);
@@ -313,7 +456,15 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
             let fr = egui::Frame::new().fill(BG).corner_radius(20).stroke(edge)
                 .inner_margin(egui::Margin { left: 12, right: 6, top: 6, bottom: 6 })
                 .shadow(egui::Shadow { offset: [0, 4], blur: 12, spread: 0, color: Color32::from_black_alpha(80) });
-            let shown = fr.show(ui, |ui| {
+            // фон пігулки (перетягування, правий клік) реєструємо ДО кнопок: у egui зверху той віджет,
+            // що доданий пізніше, тож інакше він перехоплював би натискання кнопок
+            let body_rect_id = egui::Id::new("pill-body-rect");
+            if let Some(br) = ui.data(|d| d.get_temp::<Rect>(body_rect_id)) {
+                let body = ui.interact(br, egui::Id::new("pill-body"), Sense::click_and_drag());
+                if body.drag_started() { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
+                if body.secondary_clicked() { menu_open = !menu_open; if menu_open { s.spk_floating = false; } }
+            }
+            let shown = centered(ui, "pill", &maxw, |ui| fr.show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     if running || mode != Mode::Idle {
@@ -399,23 +550,23 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                         if r.hovered() { hint = Some(t("pill.h_type").to_string()); }
                         if r.clicked() {
                             s.spk_floating = !s.spk_floating;
-                            if s.spk_floating { ctx.data_mut(|d| d.insert_temp(focus_once, true)); }
+                            if s.spk_floating { ctx.data_mut(|d| d.insert_temp(focus_once, true)); close_menu = true; }
                         }
                         let r = ghost(ui, Icon::More, menu_open);
                         if r.hovered() { hint = Some(t("pill.h_more").to_string()); }
-                        if r.clicked() { menu_open = !menu_open; }
+                        // одна картка за раз: меню ховає композер, і навпаки
+                        if r.clicked() { menu_open = !menu_open; if menu_open { s.spk_floating = false; } }
                     } else {
                         ui.add_space(6.0);
                     }
                 });
-            });
+            }));
             ui.data_mut(|d| d.insert_temp(hint_id, hint.clone()));
-            let body = ui.interact(shown.response.rect, egui::Id::new("pill-body"), Sense::click_and_drag());
-            if body.drag_started() { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
-            if body.secondary_clicked() { menu_open = !menu_open; }
+            ui.data_mut(|d| d.insert_temp(body_rect_id, shown.response.rect));
         });
         // разом із прозорим полем навколо, де малюється тінь
-        measured = r.response.rect.size() + Vec2::new(28.0, 24.0);
+        // ширина за найширшою карткою (а не за вікном, яке ще не встигло змінитись), висота за стосом
+        measured = Vec2::new(maxw.get().max(40.0), r.response.rect.height()) + Vec2::new(28.0, 24.0);
     });
     if close_menu { menu_open = false; }
     ctx.data_mut(|d| d.insert_temp(menu_id, menu_open));
@@ -462,7 +613,7 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
-    if before != (s.pill_enabled, s.pill_caption, s.spk_floating, s.pill_x, s.pill_y, s.spk_headphones, s.spk_vmic, s.pill_size.clone()) {
+    if before != (s.pill_enabled, s.pill_caption, s.spk_floating, s.pill_x, s.pill_y, s.spk_headphones, s.spk_vmic, s.pill_size.clone(), s.spk_translate, s.output_volume) {
         let mut g = sh.settings.lock().unwrap();
         g.pill_enabled = s.pill_enabled;
         g.pill_caption = s.pill_caption;
@@ -472,6 +623,11 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
         g.spk_headphones = s.spk_headphones;
         g.spk_vmic = s.spk_vmic;
         g.pill_size = s.pill_size.clone();
+        g.spk_translate = s.spk_translate;
+        if (g.output_volume - s.output_volume).abs() > f32::EPSILON {
+            g.output_volume = s.output_volume;
+            *sh.ctrl.volumes.lock().unwrap() = crate::controller::Volumes::from(&*g);
+        }
         drop(g);
         ctx.request_repaint_of(ViewportId::ROOT);
     }
