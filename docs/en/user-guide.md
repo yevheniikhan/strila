@@ -82,7 +82,7 @@ Differences from Windows: a Mac cannot capture "PC sound" without extra software
 
 ## 3. The main window
 
-![Main window (Ukrainian interface)](../images/main-dark-uk.png)
+![Main window during live translation](../images/live-en.png)
 
 ```
 ┌ STRILA 0.1.2 beta │ ▶ Start │ EN → UK │ UK → EN │ Pause  Voice  Subtitles  Panel │ INPUT ▮▮▮▮  SESSION  NEXT ROTATION  DIALOGUE ≈ ┐

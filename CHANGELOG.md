@@ -3,6 +3,20 @@
 All notable changes to STRILA are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- **New README in English and Ukrainian** (`README.md`, `README.uk.md`): what STRILA does, screenshots of the current
+  interface, install steps, shortcuts and common questions; new 70-second overview videos in both languages
+  (`docs/media/strila-overview-en.mp4`, `…-uk.mp4`) with short teasers, and a social preview image.
+
+### Fixed
+- The scenario cards no longer jump between one and two rows when the page width changes by a pixel.
+
+### Added
+- Demo modes for recording videos and screenshots: `STRILA_DEMO_LIVE=<seconds>` plays a fictional meeting word by word,
+  `STRILA_DEMO_WF=anim` runs the video steps one after another.
+
 ## [0.9.2-beta] - 2026-12-23
 
 ### Fixed

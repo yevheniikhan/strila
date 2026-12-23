@@ -99,7 +99,8 @@ impl App {
         let cur = crate::scenario::current(&s);
         let ids = crate::scenario::SCENARIOS;
         let gap = 10.0;
-        let w = ((ui.available_width() - gap * (ids.len() as f32 - 1.0)) / ids.len() as f32).max(150.0);
+        // округлення вниз: інакше остання картка через похибку переходить на новий рядок і сторінка смикається
+        let w = ((ui.available_width() - gap * (ids.len() as f32 - 1.0)) / ids.len() as f32 - 1.0).floor().max(150.0);
         let icons = [Icon::Subtitles, Icon::Swap, Icon::Speaker, Icon::Headphones, Icon::Document];
         ui.add_enabled_ui(!running, |ui| {
             ui.horizontal_wrapped(|ui| {

@@ -225,7 +225,15 @@ impl App {
         if std::env::var("STRILA_DEMO").is_err() {
             return;
         }
-        if let Ok(mode) = std::env::var("STRILA_DEMO_WF") {
+        if std::env::var("STRILA_DEMO_WF").as_deref() == Ok("anim") {
+            // для відео: етапи перекладу відео проходять один за одним
+            let settings = self.sh.settings.lock().unwrap().clone();
+            if let Ok(spec) = self.trn_spec(&settings) {
+                let state = self.trn_job.state.clone();
+                let sh = self.sh.clone();
+                std::thread::spawn(move || demo_workflow(sh, state, crate::vtx::plan(&spec)));
+            }
+        } else if let Ok(mode) = std::env::var("STRILA_DEMO_WF") {
             let run = mode == "run";
             // знімок воркфлоу перекладу відео під час паузи для перевірки глосарія
             let settings = self.sh.settings.lock().unwrap().clone();
@@ -284,6 +292,17 @@ impl App {
                     std::thread::sleep(Duration::from_millis(3));
                 }
             });
+        }
+        if std::env::var("STRILA_DEMO_LIVE").is_ok() {
+            let sh = self.sh.clone();
+            {
+                let mut l = sh.live.lock().unwrap();
+                l.add_event_line("EN → UK · 10:02:11".into(), false);
+                l.running = true;
+                l.status = (tf("st.connected", &[&1, &"gemini-4-live-translate"]), Level::Ok);
+            }
+            std::thread::spawn(move || demo_live(sh));
+            return;
         }
         let mut l = self.sh.live.lock().unwrap();
         l.add_event_line("EN → UK · 10:02:11".into(), false);
@@ -2185,5 +2204,154 @@ fn resize_edges(ctx: &egui::Context) {
     });
     if ctx.input(|i| i.pointer.primary_pressed()) {
         ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+    }
+}
+
+/// Для відео й знімків (STRILA_DEMO_LIVE=1): вигадана нарада, яка «перекладається» слово за словом.
+fn demo_live(sh: Arc<Shared>) {
+    const SCRIPT: [(&str, &str); 6] = [
+        ("Good morning, colleagues, and welcome to the planning workshop on the new tram line.",
+         "Доброго ранку, колеги, і ласкаво просимо на робочу зустріч щодо планування нової трамвайної лінії."),
+        ("Today we will compare three route options and agree on the timeline for public consultations.",
+         "Сьогодні ми порівняємо три варіанти маршруту й погодимо графік громадських обговорень."),
+        ("The northern route is shorter, but it crosses the river twice.",
+         "Північний маршрут коротший, але двічі перетинає річку."),
+        ("Residents will be able to comment on each option online until the end of March.",
+         "Мешканці зможуть коментувати кожен варіант онлайн до кінця березня."),
+        ("Let's start with the cost estimate and then move on to the stops.",
+         "Почнімо з кошторису, а потім перейдемо до зупинок."),
+        ("Thank you, I'll share the slides after the meeting.",
+         "Дякую, слайди я надішлю після зустрічі."),
+    ];
+    let repaint = |sh: &Shared| {
+        if let Some(c) = sh.ctx.get() { c.request_repaint(); }
+    };
+    let start = std::time::Instant::now();
+    let mut tick = 0u64;
+    let set_metrics = |sh: &Shared, tick: u64| {
+        let el = 1834.0 + start.elapsed().as_secs_f64();
+        let mut l = sh.live.lock().unwrap();
+        l.metrics = Some(crate::controller::Metrics { elapsed: el, conn_age: 412.0 + start.elapsed().as_secs_f64(), conn_label: "#3".into(),
+                                                      reconnects: 2, in_backlog: 0.2, out_backlog: 0.6, cost: 1.12 + start.elapsed().as_secs_f64() * 0.0004 });
+        let w = (tick as f32 * 0.7).sin().abs();
+        l.levels = (-30.0 + 16.0 * w, -24.0 + 15.0 * ((tick as f32 * 0.43).cos().abs()));
+    };
+    {
+        let mut l = sh.live.lock().unwrap();
+        for (i, (en, uk)) in SCRIPT[..2].iter().enumerate() {
+            let time = format!("10:02:{:02}", 14 + i * 6);
+            for (j, (lang, text)) in [("en", en), ("uk", uk)].into_iter().enumerate() {
+                l.lines[j].push_back(state::Line { time: time.clone(), lang: lang.into(), text: text.to_string(), reverse: false, event: false });
+                l.ov_lines[j].push_back(text.to_string());
+            }
+        }
+    }
+    // STRILA_DEMO_LIVE=<секунди>: затримка перед «мовленням», щоб запис почався з двох готових рядків
+    let delay = std::env::var("STRILA_DEMO_LIVE").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+    let until = std::time::Instant::now() + Duration::from_secs_f64(delay);
+    while std::time::Instant::now() < until {
+        tick += 1;
+        set_metrics(&sh, tick);
+        repaint(&sh);
+        std::thread::sleep(Duration::from_millis(170));
+    }
+    let mut first = true;
+    loop {
+        for (k, (en, uk)) in SCRIPT.iter().enumerate() {
+            if first && k < 2 { continue; }
+            let ew: Vec<&str> = en.split(' ').collect();
+            let uw: Vec<&str> = uk.split(' ').collect();
+            let n = ew.len();
+            for i in 1..=n + 3 {
+                let a = i.min(n);
+                // переклад відстає на кілька слів
+                let b = ((i.saturating_sub(3)) * uw.len() / n).min(uw.len());
+                {
+                    let mut l = sh.live.lock().unwrap();
+                    l.partial = [ew[..a].join(" "), uw[..b].join(" ")];
+                    l.ov_partial = l.partial.clone();
+                    l.ov_last_update = std::time::Instant::now();
+                }
+                tick += 1;
+                set_metrics(&sh, tick);
+                repaint(&sh);
+                std::thread::sleep(Duration::from_millis(170));
+            }
+            {
+                let mut l = sh.live.lock().unwrap();
+                let secs = 14 + (start.elapsed().as_secs() as usize);
+                let time = format!("10:{:02}:{:02}", 2 + secs / 60, secs % 60);
+                for (i, (lang, text)) in [("en", en), ("uk", uk)].into_iter().enumerate() {
+                    l.lines[i].push_back(state::Line { time: time.clone(), lang: lang.into(), text: text.to_string(), reverse: false, event: false });
+                    l.final_line(i, text.to_string(), lang);
+                }
+                l.partial = [String::new(), String::new()];
+                l.ov_partial = l.partial.clone();
+                l.ov_last_update = std::time::Instant::now();
+            }
+            for _ in 0..4 {
+                tick += 1;
+                set_metrics(&sh, tick);
+                repaint(&sh);
+                std::thread::sleep(Duration::from_millis(150));
+            }
+        }
+        first = false;
+    }
+}
+
+/// Для відео (STRILA_DEMO_WF=anim): етапи перекладу відео проходять по черзі.
+fn demo_workflow(sh: Arc<Shared>, state: Arc<std::sync::Mutex<crate::transcribe::JobState>>, steps: Vec<crate::vtx::Step>) {
+    use crate::vtx::StepState;
+    let delay = std::env::var("STRILA_DEMO_WF_DELAY").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(1.5);
+    {
+        let mut g = state.lock().unwrap();
+        g.steps = steps.clone();
+        g.running = true;
+    }
+    std::thread::sleep(Duration::from_secs_f64(delay));
+    let notes = |id: &str| -> String {
+        match id {
+            "download" => "182 MB".into(),
+            "asr" => crate::i18n::tf("wf.segments", &[&214, &"18:42"]),
+            "glossary" => crate::i18n::tf("wf.terms", &[&63]),
+            "cost" => "≈ USD 1.68".into(),
+            _ => String::new(),
+        }
+    };
+    loop {
+    {
+        let mut g = state.lock().unwrap();
+        g.steps = steps.clone();
+        g.running = true;
+        g.progress = 0.0;
+    }
+    let total = state.lock().unwrap().steps.len().max(1);
+    for idx in 0..total {
+        let id = state.lock().unwrap().steps[idx].id;
+        let frames = if matches!(id, "translate" | "tts" | "asr") { 14 } else { 6 };
+        for f in 1..=frames {
+            {
+                let mut g = state.lock().unwrap();
+                let st = &mut g.steps[idx];
+                st.state = StepState::Running;
+                st.progress = f as f32 / frames as f32;
+                g.progress = (idx as f32 + f as f32 / frames as f32) / total as f32;
+                g.stage = crate::i18n::t(&format!("wf.{id}")).to_string();
+            }
+            if let Some(c) = sh.ctx.get() { c.request_repaint(); }
+            std::thread::sleep(Duration::from_millis(110));
+        }
+        let mut g = state.lock().unwrap();
+        g.steps[idx].state = StepState::Done;
+        g.steps[idx].note = notes(id);
+    }
+    {
+        let mut g = state.lock().unwrap();
+        g.running = false;
+        g.progress = 1.0;
+    }
+    if let Some(c) = sh.ctx.get() { c.request_repaint(); }
+    std::thread::sleep(Duration::from_millis(3000));
     }
 }
