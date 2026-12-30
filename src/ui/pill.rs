@@ -90,6 +90,11 @@ fn hms(secs: f64) -> String {
 }
 
 /// Розміщує картку по центру вікна за її шириною з попереднього кадру й запам'ятовує найширшу.
+/// Що намальовано у вікні пігулки цього кадру (для форми вікна на Windows).
+fn shape_add(ctx: &egui::Context, r: Rect, radius: f32) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Vec<(Rect, f32)>>(egui::Id::new("pill-shapes")).push((r, radius)));
+}
+
 fn centered<R>(ui: &mut egui::Ui, key: &str, maxw: &std::cell::Cell<f32>, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let id = egui::Id::new(("pill-w", key));
     let last: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
@@ -334,6 +339,7 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
     let compose_a = ctx.animate_bool_with_time_and_easing(egui::Id::new("pill-compose-a"), compose, 0.18, egui::emath::easing::cubic_out);
     // картка підіймається на кілька пікселів, з'являючись, і опускається, зникаючи
     let rise = |a: f32| egui::emath::TSTransform::from_translation(Vec2::new(0.0, (1.0 - a) * 10.0));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("pill-shapes"), Vec::<(Rect, f32)>::new()));
     egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(14, 12))).show(ctx, |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(0.0, G);
         let maxw = std::cell::Cell::new(0.0_f32);
@@ -346,7 +352,7 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                 let fr = egui::Frame::new().fill(Color32::from_rgb(0x16, 0x17, 0x1A)).corner_radius(12)
                     .stroke(Stroke::new(1.0_f32, HAIR)).inner_margin(egui::Margin::same(6))
                     .shadow(egui::Shadow { offset: [0, 8], blur: 22, spread: 0, color: Color32::from_black_alpha(120) });
-                fr.show(ui, |ui| ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                let shown = fr.show(ui, |ui| ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                     ui.set_width(MENU_W);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     // ---- що запустити: чотири режими й одна кнопка старту
@@ -404,6 +410,7 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                     }
                     if menu_item(ui, Icon::Close, t("pill.off"), "", false) { s.pill_enabled = false; close_menu = true; }
                 }));
+                shape_add(ctx, shown.response.rect.union(shown.response.rect.translate(Vec2::new(0.0, 10.0 * (1.0 - menu_a)))), 12.0);
             })); }
             // ---------- «Написати й озвучити» прямо над пігулкою
             if compose || compose_a > 0.01 { centered(ui, "compose", &maxw, |ui| ui.with_visual_transform(rise(compose_a), |ui| {
@@ -412,14 +419,15 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                 let fr = egui::Frame::new().fill(Color32::from_rgb(0x16, 0x17, 0x1A)).stroke(Stroke::new(1.0_f32, HAIR)).corner_radius(12)
                     .inner_margin(egui::Margin::same(12))
                     .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(100) });
-                fr.show(ui, |ui| ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| super::speak_widget::compose_compact(ui, ctx, &p, sh, &mut s)));
+                let shown = fr.show(ui, |ui| ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| super::speak_widget::compose_compact(ui, ctx, &p, sh, &mut s)));
+                shape_add(ctx, shown.response.rect.union(shown.response.rect.translate(Vec2::new(0.0, 10.0 * (1.0 - compose_a)))), 12.0);
             })); }
             // ---------- живий текст
             if s.pill_caption && running && !(caption.0.is_empty() && caption.1.is_empty()) {
                 let fr = egui::Frame::new().fill(BG).corner_radius(16).stroke(Stroke::new(1.0_f32, HAIR))
                     .inner_margin(egui::Margin::symmetric(16, 12))
                     .shadow(egui::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(90) });
-                centered(ui, "caption", &maxw, |ui| fr.show(ui, |ui| ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                let cap = centered(ui, "caption", &maxw, |ui| fr.show(ui, |ui| ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                     ui.set_width(540.0);
                     ui.spacing_mut().item_spacing.y = 4.0;
                     let tail = |x: &str, n: usize| -> String {
@@ -435,6 +443,7 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                         ui.add(egui::Label::new(egui::RichText::new(tail(main, 160)).font(ui_font(16.0)).color(FG)).wrap());
                     }
                 })));
+                shape_add(ctx, cap.response.rect, 16.0);
             }
             // ---------- підпис кнопки під курсором: маленька мітка над пігулкою (спливні підказки обрізаються)
             let prev_hint: Option<String> = ui.data(|d| d.get_temp::<Option<String>>(hint_id)).flatten();
@@ -451,6 +460,7 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                     let g = ui.painter().layout_no_wrap(h, ui_font(12.0), FG.gamma_multiply(ha));
                     let r = Rect::from_center_size(slot.center() + Vec2::new(0.0, (1.0 - ha) * 4.0), g.size() + Vec2::new(20.0, 10.0));
                     ui.painter().rect_filled(r, 7.0, Color32::from_rgb(0x2A, 0x2C, 0x31).gamma_multiply(ha));
+                    shape_add(ctx, r, 7.0);
                     ui.painter().galley(r.min + Vec2::new(10.0, 5.0), g, FG.gamma_multiply(ha));
                 }
             }
@@ -463,6 +473,7 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                 let painter = ui.painter();
                 painter.add(egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: Color32::from_black_alpha(60) }.as_shape(rect, MINI.y / 2.0));
                 painter.rect_filled(rect, MINI.y / 2.0, BG);
+                shape_add(ctx, rect, MINI.y / 2.0);
                 painter.rect_stroke(rect, MINI.y / 2.0, Stroke::new(1.0_f32, HAIR), egui::StrokeKind::Inside);
                 let bar = if resp.hovered() { 180 } else { 110 };
                 painter.rect_filled(Rect::from_center_size(rect.center(), Vec2::new(24.0, 3.0)), 1.5, Color32::from_white_alpha(bar));
@@ -603,6 +614,7 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
                 let shadow = egui::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha((60.0 + 30.0 * ex) as u8) }.as_shape(r, radius);
                 let body = egui::epaint::RectShape::new(r, radius, BG, edge, egui::StrokeKind::Inside);
                 ui.painter().set(bg_idx, egui::Shape::Vec(vec![shadow.into(), body.into()]));
+                shape_add(ctx, r, radius);
             }
             ui.data_mut(|d| d.insert_temp(hint_id, hint.clone()));
             ui.data_mut(|d| d.insert_temp(body_rect_id, shown.response.rect));
@@ -613,6 +625,9 @@ fn pill_frame(ctx: &egui::Context, sh: &Arc<Shared>) {
     });
     if close_menu { menu_open = false; }
     ctx.data_mut(|d| d.insert_temp(menu_id, menu_open));
+    // на Windows вікно бере форму намальованого, тож чорного прямокутника довкола не буває навіть без прозорості
+    let shapes: Vec<(Rect, f32)> = ctx.data(|d| d.get_temp(egui::Id::new("pill-shapes"))).unwrap_or_default();
+    super::winshape::apply("STRILA · pill", &shapes, ctx.pixels_per_point());
     if (menu_a > 0.0 && menu_a < 1.0) || (compose_a > 0.0 && compose_a < 1.0) || (ex > 0.0 && ex < 1.0) {
         ctx.request_repaint();
     } else if expanded {

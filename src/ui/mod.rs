@@ -8,6 +8,7 @@ mod pill;
 mod scenarios_page;
 mod glossary_page;
 mod hints_page;
+mod winshape;
 mod models_page;
 mod shell;
 mod speak_page;

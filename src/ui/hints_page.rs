@@ -278,7 +278,7 @@ fn window_frame(ctx: &egui::Context, sh: &Arc<Shared>, dark: bool) {
     };
     let mut actions = vec![];
     egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(10)).show(ctx, |ui| {
-        egui::Frame::new().fill(p.panel).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(14).inner_margin(12)
+        let card = egui::Frame::new().fill(p.panel).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(14).inner_margin(12)
             .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(90) }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             // заголовок: перетягування вікна
@@ -317,6 +317,7 @@ fn window_frame(ctx: &egui::Context, sh: &Arc<Shared>, dark: bool) {
                 }
             });
         });
+        super::winshape::apply("STRILA · hints", &[(card.response.rect, 14.0)], ctx.pixels_per_point());
     });
     apply_actions(actions);
     // позиція: праворуч угорі за замовчуванням, далі там, куди перетягнули
