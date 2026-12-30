@@ -432,6 +432,12 @@ impl Shared {
                     Err(e) => { self.status(tf("live.failed", &[&e]), Level::Warn); None }
                 }
             }
+            "tinyasr" => {
+                match crate::livetx::TinyLive::start(lang, t0, on, status) {
+                    Ok(w) => Some(Arc::new(w)),
+                    Err(e) => { self.status(tf("live.failed", &[&e]), Level::Warn); None }
+                }
+            }
             _ => None,
         }
     }

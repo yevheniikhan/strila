@@ -630,6 +630,138 @@ impl Feeder for WhisperLive {
     }
 }
 
+// ================================================================== TinyASR (потоково, на цьому комп'ютері)
+
+/// Живе розпізнавання TinyASR: справжній потік (текст з'являється під час мовлення й уточнюється на паузах),
+/// кожен канал має свою сесію; кінець речення визначає модель. Працює в одному фоновому потоці.
+pub struct TinyLive {
+    tx: Mutex<Option<std::sync::mpsc::Sender<(usize, f64, Vec<f32>)>>>,
+    worker: Mutex<Option<std::thread::JoinHandle<()>>>,
+    t0: Instant,
+}
+
+impl TinyLive {
+    pub fn start(lang: Option<String>, t0: Instant, on: OnEvent, status: OnStatus) -> Result<Self, String> {
+        if !crate::tinyasr::AVAILABLE {
+            return Err(crate::i18n::t("ta.unavailable").into());
+        }
+        if crate::tinyasr::installed().is_empty() {
+            return Err(crate::i18n::t("ta.no_model").into());
+        }
+        let (tx, rx) = std::sync::mpsc::channel::<(usize, f64, Vec<f32>)>();
+        let worker = std::thread::Builder::new().name("tinyasr-live".into()).spawn(move || {
+            #[cfg(feature = "tinyasr")]
+            tiny_loop(rx, lang, on, status);
+            #[cfg(not(feature = "tinyasr"))]
+            { let _ = (rx, lang, on, status); }
+        }).map_err(|e| e.to_string())?;
+        Ok(Self { tx: Mutex::new(Some(tx)), worker: Mutex::new(Some(worker)), t0 })
+    }
+}
+
+#[cfg(feature = "tinyasr")]
+fn tiny_loop(rx: std::sync::mpsc::Receiver<(usize, f64, Vec<f32>)>, lang: Option<String>, on: OnEvent, status: OnStatus) {
+    use crate::tinyasr;
+    let inst = tinyasr::installed();
+    let all: Vec<String> = inst.iter().flat_map(|p| tinyasr::pack_langs(p).into_iter().map(String::from)).collect();
+    // мова: задана або визначена за першими 4 с мовлення будь-якого каналу
+    let mut buf: Vec<(usize, f64, Vec<f32>)> = vec![];
+    let lang = match lang.map(|l| crate::gemini::base_lang(&l)).filter(|l| all.contains(l)) {
+        Some(l) => l,
+        None => {
+            let mut pcm = vec![];
+            let mut got = None;
+            while let Ok(m) = rx.recv() {
+                pcm.extend_from_slice(&m.2);
+                buf.push(m);
+                if pcm.len() >= 16_000 * 4 {
+                    let c: Vec<&str> = all.iter().map(|s| s.as_str()).collect();
+                    got = tinyasr::detect(&pcm, &c);
+                    if got.is_some() || pcm.len() > 16_000 * 30 { break; }
+                }
+            }
+            match got { Some(l) => l, None => all.first().cloned().unwrap_or_else(|| "en".into()) }
+        }
+    };
+    let Some(pack) = inst.iter().find(|p| tinyasr::pack_langs(p).contains(&lang.as_str())).cloned() else { return };
+    let models = match tinyasr::load(&pack) {
+        Ok(m) => m,
+        Err(e) => { status(crate::i18n::tf("live.failed", &[&e]), gemini::Level::Error); return; }
+    };
+    let mut sess: [Option<tinyasr::SessionT<'_>>; 2] = [None, None];
+    let mut origin = [0f64; 2];
+    status(crate::i18n::tf("live.on", &[&format!("TinyASR {pack} · {lang}")]), gemini::Level::Ok);
+    #[allow(clippy::too_many_arguments)]
+    fn step<'m>(models: &'m ::tinyasr::Models, lang: &str, on: &OnEvent, sess: &mut [Option<crate::tinyasr::SessionT<'m>>; 2],
+                origin: &mut [f64; 2], ch: usize, at: f64, pcm: &[f32]) {
+        if sess[ch].is_none() {
+            match crate::tinyasr::SessionT::new(models, lang, tinyasr_opts()) {
+                Ok(s) => { sess[ch] = Some(s); origin[ch] = at; }
+                Err(e) => { log::warn!("tinyasr: {e}"); return; }
+            }
+        }
+        let events = sess[ch].as_mut().unwrap().push(pcm);
+        tiny_emit(on, ch, origin[ch], lang, events);
+    }
+    for (ch, at, pcm) in buf.drain(..) { step(&models, &lang, &on, &mut sess, &mut origin, ch, at, &pcm); }
+    while let Ok((ch, at, pcm)) = rx.recv() { step(&models, &lang, &on, &mut sess, &mut origin, ch, at, &pcm); }
+    for ch in 0..2 {
+        if let Some(s) = sess[ch].as_mut() {
+            let ev = s.finish();
+            tiny_emit(&on, ch, origin[ch], &lang, ev);
+        }
+    }
+}
+
+#[cfg(feature = "tinyasr")]
+fn tinyasr_opts() -> ::tinyasr::Options {
+    let t0 = Instant::now();
+    ::tinyasr::Options { clock: Some(Box::new(move || t0.elapsed().as_secs_f64())), beam: 2, ..Default::default() }
+}
+
+#[cfg(feature = "tinyasr")]
+fn tiny_emit(on: &OnEvent, ch: usize, origin: f64, lang: &str, events: Vec<::tinyasr::Event>) {
+    let join = |ws: &[::tinyasr::Word]| {
+        let mut s = String::new();
+        for w in ws { if !s.is_empty() && !w.join { s.push(' '); } s.push_str(&w.text); }
+        s
+    };
+    for e in events {
+        match e {
+            ::tinyasr::Event::Commit(ws) if !ws.is_empty() => {
+                let (a, b) = (ws[0].start as f64 + origin, ws[ws.len() - 1].end as f64 + origin);
+                on(Event { ch, kind: Kind::Partial, text: String::new(), start: a, end: b, lang: String::new() });
+                on(Event { ch, kind: Kind::Final, text: join(&ws), start: a, end: b, lang: lang.to_string() });
+            }
+            ::tinyasr::Event::Partial { open, tail } => {
+                let mut all = open.clone();
+                all.extend(tail);
+                if let (Some(f), Some(l)) = (all.first(), all.last()) {
+                    on(Event { ch, kind: Kind::Partial, text: join(&all), start: f.start as f64 + origin, end: l.end as f64 + origin, lang: String::new() });
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Feeder for TinyLive {
+    fn feed(&self, ch: usize, c: &AudioChunk) {
+        let at = c.t.saturating_duration_since(self.t0).as_secs_f64();
+        let pcm: Vec<f32> = c.pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
+        if let Some(tx) = self.tx.lock().unwrap().as_ref() {
+            let _ = tx.send((ch, at, pcm));
+        }
+    }
+
+    fn finish(&self) {
+        self.tx.lock().unwrap().take();
+        if let Some(w) = self.worker.lock().unwrap().take() {
+            let _ = w.join();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -637,6 +769,26 @@ mod tests {
     fn pcm(secs: f64, amp: i16) -> Vec<u8> {
         let n = (secs * RATE) as usize;
         (0..n).flat_map(|i| (if i % 2 == 0 { amp } else { -amp }).to_le_bytes()).collect()
+    }
+
+    /// Живий TinyASR зі справжньою моделлю: STRILA_TINYASR_DIR і STRILA_TEST_WAV (16 кГц моно).
+    #[test]
+    fn tinyasr_live_streams_partials_and_finals() {
+        let (Ok(_), Ok(wav)) = (std::env::var("STRILA_TINYASR_DIR"), std::env::var("STRILA_TEST_WAV")) else { return };
+        let bytes = std::fs::read(wav).unwrap();
+        let got = Arc::new(Mutex::new(Vec::<Event>::new()));
+        let g2 = got.clone();
+        let t0 = Instant::now();
+        let live = TinyLive::start(Some("en".into()), t0, Arc::new(move |e| g2.lock().unwrap().push(e)), Arc::new(|_, _| {})).unwrap();
+        for c in bytes[44..].chunks(3200) {
+            live.feed(0, &AudioChunk { pcm: c.to_vec(), level_db: -20.0, t: t0 });
+        }
+        live.finish();
+        let ev = got.lock().unwrap();
+        let finals: Vec<&str> = ev.iter().filter(|e| e.kind == Kind::Final).map(|e| e.text.as_str()).collect();
+        let partials = ev.iter().filter(|e| e.kind == Kind::Partial && !e.text.is_empty()).count();
+        eprintln!("partials {partials}, finals {finals:?}");
+        assert!(partials > 3 && finals.join(" ").contains("country"));
     }
 
     #[test]

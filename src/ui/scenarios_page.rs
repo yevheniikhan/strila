@@ -67,6 +67,7 @@ impl App {
         let mut v = vec![
             n("source", t("sc.n_source"), src, Icon::Folder, 0, true, None, Some("download")),
             n("asr", t("wf.asr"), if s.trn_engine == "whisper" && s.trn_local_asr == "parakeet" { "Parakeet TDT v3 · NVIDIA".to_string() }
+                                  else if s.trn_engine == "whisper" && s.trn_local_asr == "tinyasr" { format!("TinyASR · {}", crate::tinyasr::installed().join(", ")) }
                                   else if s.trn_engine == "whisper" { format!("Whisper {}{}", s.trn_whisper_model, if s.trn_whisper_translate { " → EN" } else { "" }) }
                                   else if sh.diarization { format!("{} · {}", s.trn_asr_model, t("wf.speakers")) } else { s.trn_asr_model.clone() },
               Icon::Mic, 1, true, None, Some("asr")),

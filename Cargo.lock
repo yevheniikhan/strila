@@ -4807,6 +4807,7 @@ dependencies = [
  "dirs",
  "eframe",
  "egui",
+ "flate2",
  "futures-util",
  "hound",
  "html-escape",
@@ -4826,6 +4827,7 @@ dependencies = [
  "sha2",
  "stem-splitter-core",
  "symphonia",
+ "tinyasr",
  "tokio",
  "tokio-tungstenite",
  "ureq 2.12.1",
@@ -5252,6 +5254,11 @@ checksum = "2c9d3793400a45f954c52e73d068316d76b6f4e36977e3fcebb13a2721e80237"
 dependencies = [
  "crunchy",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
+source = "git+https://github.com/dkaraush/tinyasr?rev=c2e03f26442ab2e4b9e14c3919a85eede2f86d84#c2e03f26442ab2e4b9e14c3919a85eede2f86d84"
 
 [[package]]
 name = "tinystr"

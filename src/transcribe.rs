@@ -533,6 +533,9 @@ fn transcribe_local(spec: &JobSpec, ctx: &Ctx, input: &Path, title: &str, info: 
     if spec.local_asr == "parakeet" {
         return transcribe_parakeet(spec, ctx, input, title, info, total);
     }
+    if spec.local_asr == "tinyasr" {
+        return transcribe_tinyasr(spec, ctx, input, title, info, total);
+    }
     let model = crate::whisper::model_path(&spec.whisper_model);
     if !model.is_file() {
         return Err(tf("whisper.no_model", &[&spec.whisper_model]));
@@ -583,6 +586,58 @@ fn transcribe_local(spec: &JobSpec, ctx: &Ctx, input: &Path, title: &str, info: 
         results.pop().map(|r| r.1).unwrap_or_default()
     };
     ctx.note(tf("whisper.done", &[&segments.len(), &spec.whisper_model]));
+    Ok(Transcript {
+        title: title.to_string(),
+        source: if info.url.is_empty() { title.to_string() } else { info.url.clone() },
+        language, duration_s: total, timed: true, segments,
+    })
+}
+
+/// Розпізнавання Telegram TinyASR: канали наради окремо; мову визначає tinylid, якщо її не задано.
+fn transcribe_tinyasr(spec: &JobSpec, ctx: &Ctx, input: &Path, title: &str, info: &MediaInfo, total: f64) -> Result<Transcript, String> {
+    use crate::i18n::{t, tf};
+    if !crate::tinyasr::AVAILABLE {
+        return Err(t("ta.unavailable").into());
+    }
+    if crate::tinyasr::installed().is_empty() {
+        return Err(t("ta.no_model").into());
+    }
+    if spec.whisper_translate {
+        ctx.note(t("pk.no_translate").into());
+    }
+    let lang: Option<String> = match spec.language_codes.as_slice() {
+        [one] => Some(one.split('-').next().unwrap_or("").to_string()),
+        _ => None,
+    };
+    let stereo = spec.meeting && media::channels(input).unwrap_or(1) >= 2;
+    let passes: Vec<Option<u32>> = if stereo { vec![Some(0), Some(1)] } else { vec![None] };
+    let n = passes.len();
+    let mut results = Vec::new();
+    let mut language = String::new();
+    for (i, ch) in passes.iter().enumerate() {
+        ctx.check()?;
+        let base = 0.15 + 0.55 * i as f32 / n as f32;
+        ctx.stage(tf("whisper.st_decode", &[&hms(total)]), base);
+        let pcm = media::to_pcm16k(input, *ch, ctx.cancel)?;
+        ctx.check()?;
+        ctx.stage(tf("whisper.st_run", &[&"TinyASR"]), base);
+        let prog = |p: f32| {
+            ctx.progress(base + 0.55 / n as f32 * p.clamp(0.0, 1.0));
+            ctx.step_progress("asr", (i as f32 + p.clamp(0.0, 1.0)) / n as f32);
+        };
+        let l = lang.clone().or_else(|| (!language.is_empty()).then(|| language.clone()));
+        let (segs, code) = crate::tinyasr::transcribe(&pcm, l.as_deref(), &spec.vocabulary, &prog, ctx.cancel)?;
+        if language.is_empty() { language = code; }
+        results.push(segs);
+    }
+    let segments = if stereo {
+        let me = results.pop().unwrap_or_default();
+        let others = results.pop().unwrap_or_default();
+        crate::whisper::merge_channels(others, me, &t("meet.others"), &t("meet.me"))
+    } else {
+        results.pop().unwrap_or_default()
+    };
+    ctx.note(tf("whisper.done", &[&segments.len(), &format!("TinyASR · {language}")]));
     Ok(Transcript {
         title: title.to_string(),
         source: if info.url.is_empty() { title.to_string() } else { info.url.clone() },
@@ -923,7 +978,8 @@ fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
         mark.save(&folder);
     }
     // підписи налаштувань: результат етапу береться з попереднього запуску лише за тих самих налаштувань
-    let local_model = if spec.local_asr == "parakeet" { crate::parakeet::NAME.to_string() } else { format!("{}{}", spec.whisper_model, if spec.whisper_translate { ">en" } else { "" }) };
+    let local_model = if spec.local_asr == "parakeet" { crate::parakeet::NAME.to_string() }
+        else if spec.local_asr == "tinyasr" { format!("tinyasr-{}", crate::tinyasr::installed().join("+")) } else { format!("{}{}", spec.whisper_model, if spec.whisper_translate { ">en" } else { "" }) };
     let asr_sig = format!("{}|{}|{}|{}|{}|{}|{}", spec.engine, if spec.engine == "whisper" { local_model.as_str() } else { spec.asr() },
                           spec.diarization, spec.timestamps, spec.smart, spec.language_codes.join(","), spec.vocabulary.join(","));
     let proof_sig = format!("{}|{}|{}|{}|{asr_sig}", spec.proof(), spec.thinking, spec.search, spec.auto_glossary);

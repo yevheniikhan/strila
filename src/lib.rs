@@ -21,6 +21,7 @@ pub mod glossary;
 pub mod hints;
 pub mod oai;
 pub mod parakeet;
+pub mod tinyasr;
 pub mod localtts;
 pub mod logging;
 pub mod meeting;

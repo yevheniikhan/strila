@@ -190,6 +190,8 @@ pub fn plan(spec: &JobSpec) -> Vec<Step> {
     if media {
         let d = if spec.engine == "whisper" && spec.local_asr == "parakeet" {
             format!("Parakeet TDT v3 · {}", t("wf.local"))
+        } else if spec.engine == "whisper" && spec.local_asr == "tinyasr" {
+            format!("TinyASR · {}", t("wf.local"))
         } else if spec.engine == "whisper" {
             format!("Whisper {}{} · {}", spec.whisper_model, if spec.whisper_translate && crate::whisper::can_translate(&spec.whisper_model) { " → EN" } else { "" }, t("wf.local"))
         } else if spec.diarization {

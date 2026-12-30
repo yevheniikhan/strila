@@ -159,6 +159,10 @@ impl App {
             hint(ui, p, t("models.asr_about"));
         }
         self.trn_whisper(ui, p, &mut s);
+        if section_header(ui, p, "models-tinyasr", "Telegram TinyASR", true) {
+            self.tinyasr_manager(ui, p, &mut s);
+            ui.add_space(8.0);
+        }
         if section_header(ui, p, "models-parakeet", "NVIDIA Parakeet", true) {
             self.parakeet_manager(ui, p);
             ui.add_space(8.0);

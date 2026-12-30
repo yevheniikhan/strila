@@ -1046,10 +1046,65 @@ impl App {
     }
     /// Вибір локальної моделі розпізнавання (Whisper чи NVIDIA Parakeet) і керування моделлю Parakeet.
     pub(super) fn local_asr_picker(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings) {
-        let opts = [("whisper", "Whisper".to_string()), ("parakeet", "Parakeet (NVIDIA)".to_string())];
+        let opts = [("whisper", "Whisper".to_string()), ("tinyasr", "TinyASR".to_string()), ("parakeet", "Parakeet (NVIDIA)".to_string())];
         row(ui, p, t("pk.local_asr"), |ui| segmented(ui, p, &mut s.trn_local_asr, &opts, None));
         if s.trn_local_asr == "parakeet" {
             self.parakeet_manager(ui, p);
+        }
+        if s.trn_local_asr == "tinyasr" {
+            self.tinyasr_manager(ui, p, s);
+        }
+    }
+
+    /// Пакети мов TinyASR: вибрати, завантажити, видалити.
+    pub(super) fn tinyasr_manager(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings) {
+        hint(ui, p, t("ta.about"));
+        if !crate::tinyasr::AVAILABLE {
+            ui.label(RichText::new(t("ta.unavailable")).font(ui_font(11.5)).color(p.warn));
+            return;
+        }
+        let inst = crate::tinyasr::installed();
+        let busy = self.tool_busy.load(Ordering::Relaxed);
+        if !inst.is_empty() {
+            row(ui, p, t("ta.installed"), |ui| {
+                for pk in &inst {
+                    ui.label(RichText::new(pk).font(mono(12.0)).color(p.ok));
+                    if ui.add_enabled(!busy, egui::Button::new(RichText::new("×").font(ui_font(12.0)))).on_hover_text(t("models.delete")).clicked() {
+                        let pk = pk.clone();
+                        self.tool_task(move |_| crate::tinyasr::delete(&pk).map(|b| tf("comp.freed", &[&format!("{:.0}", b as f64 / 1e6)])));
+                    }
+                }
+            });
+        }
+        row(ui, p, t("ta.pack"), |ui| {
+            egui::ComboBox::from_id_salt("ta-pack").width(200.0).selected_text(s.tinyasr_pack.clone()).show_ui(ui, |ui| {
+                for (pk, size, _) in crate::tinyasr::PACKS {
+                    let mark = if inst.iter().any(|i| i == pk) { " ✓" } else { "" };
+                    ui.selectable_value(&mut s.tinyasr_pack, pk.to_string(), format!("{pk} · {:.0} MB{mark}", *size as f64 / 1e6));
+                }
+            });
+            let pk = s.tinyasr_pack.clone();
+            if !inst.contains(&pk) && ui.add_enabled(!busy, egui::Button::new(RichText::new(tf("pk.download", &[&format!("{:.0} MB", crate::tinyasr::pack_size(&pk) as f64 / 1e6)])).font(ui_font(12.0)))).clicked() {
+                let cancel = self.dl_cancel.clone();
+                cancel.store(false, Ordering::Relaxed);
+                self.tool_task(move |cb| crate::tinyasr::download(&pk, cb, &cancel).map(|_| format!("TinyASR {pk}")));
+            }
+        });
+        self.download_progress(ui, p);
+    }
+
+    /// Хід завантаження моделі з кнопкою скасування.
+    pub(super) fn download_progress(&mut self, ui: &mut egui::Ui, p: &Pal) {
+        if self.tool_busy.load(Ordering::Relaxed) {
+            let msg = self.tool_msg.lock().unwrap().clone();
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new(msg).font(ui_font(12.0)).color(p.text2));
+                if button(ui, p, Some(Icon::Stop), t("models.cancel"), 0, 0.0, 24.0).clicked() {
+                    self.dl_cancel.store(true, Ordering::Relaxed);
+                }
+            });
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(400));
         }
     }
 
@@ -1397,13 +1452,17 @@ impl App {
             }
             let mics = self.inputs.clone();
             row(ui, p, t("meet.me"), |ui| Self::device_combo(ui, "meet-mic", &mut s.meet_mic, &mics, &[(crate::config::DEV_SAME, "meet.mic_same")]));
-            let lives = [("gemini", t("meet.live_gemini").to_string()), ("whisper", t("whisper.engine").to_string()), ("off", t("meet.live_off").to_string())];
+            let lives = [("gemini", t("meet.live_gemini").to_string()), ("tinyasr", "TinyASR".to_string()), ("whisper", "Whisper".to_string()), ("off", t("meet.live_off").to_string())];
             row(ui, p, t("meet.live"), |ui| segmented(ui, p, &mut s.meet_live, &lives, None));
             if s.meet_live == "whisper" && crate::whisper::installed().is_empty() {
                 hint(ui, p, t("whisper.none_installed"));
             }
+            if s.meet_live == "tinyasr" && crate::tinyasr::installed().is_empty() {
+                hint(ui, p, t("ta.no_model"));
+            }
             hint(ui, p, match s.meet_live.as_str() {
                 "gemini" => t("meet.live_gemini_hint"),
+                "tinyasr" => t("ta.live_hint"),
                 "whisper" => t("meet.live_whisper_hint"),
                 _ => t("meet.live_off_hint"),
             });
@@ -1450,10 +1509,13 @@ impl App {
             row(ui, p, t("cap.lang"), |ui| super::lang_combo_opt(ui, "cap-lang", &mut s.cap_lang, Some(("auto", t("cap.auto")))));
             row(ui, p, t("cap.lang2"), |ui| super::lang_combo_opt(ui, "cap-lang2", &mut s.cap_lang2, Some(("", t("cap.none")))));
             hint(ui, p, t("cap.lang_hint"));
-            let eng = [("gemini", t("meet.live_gemini").to_string()), ("whisper", t("whisper.engine").to_string())];
+            let eng = [("gemini", t("meet.live_gemini").to_string()), ("tinyasr", "TinyASR".to_string()), ("whisper", "Whisper".to_string())];
             row(ui, p, t("meet.live"), |ui| segmented(ui, p, &mut s.cap_engine, &eng, None));
             if s.cap_engine == "whisper" && crate::whisper::installed().is_empty() {
                 hint(ui, p, t("whisper.none_installed"));
+            }
+            if s.cap_engine == "tinyasr" {
+                hint(ui, p, if crate::tinyasr::installed().is_empty() { t("ta.no_model") } else { t("ta.live_hint") });
             }
         });
         ui.add_space(4.0);

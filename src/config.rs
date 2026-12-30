@@ -169,6 +169,8 @@ pub struct Settings {
     pub trn_whisper_translate: bool,
     /// локальна модель розпізнавання: whisper або parakeet (NVIDIA)
     pub trn_local_asr: String,
+    /// пакет мов TinyASR для завантаження на сторінці «Моделі»
+    pub tinyasr_pack: String,
     // запис нарад без перекладу
     /// звідки брати співрозмовників: «system» (звук ПК, крім STRILA), «loopback» або «device»
     pub meet_source: String,
@@ -488,6 +490,7 @@ impl Default for Settings {
             trn_whisper_model: crate::whisper::DEFAULT_MODEL.into(),
             trn_whisper_translate: false,
             trn_local_asr: "whisper".into(),
+            tinyasr_pack: crate::tinyasr::DEFAULT_PACK.into(),
             meet_source: if cfg!(windows) { "system".into() } else { "loopback".into() },
             meet_device: DEV_DEFAULT.into(),
             meet_mic: DEV_DEFAULT.into(),
@@ -763,7 +766,7 @@ impl Settings {
         if !["off", "speech", "always"].contains(&self.sys_duck_mode.as_str()) {
             self.sys_duck_mode = "speech".into();
         }
-        if !["whisper", "parakeet"].contains(&self.trn_local_asr.as_str()) {
+        if !["whisper", "parakeet", "tinyasr"].contains(&self.trn_local_asr.as_str()) {
             self.trn_local_asr = "whisper".into();
         }
         if !["gemini", "whisper"].contains(&self.trn_engine.as_str()) {
@@ -772,7 +775,7 @@ impl Settings {
         if self.trn_whisper_model.trim().is_empty() {
             self.trn_whisper_model = crate::whisper::DEFAULT_MODEL.into();
         }
-        if !["gemini", "whisper", "off"].contains(&self.meet_live.as_str()) {
+        if !["gemini", "whisper", "tinyasr", "off"].contains(&self.meet_live.as_str()) {
             self.meet_live = "gemini".into();
         }
         // старі коди мов: «zh» і «pt» тепер мають варіанти
@@ -785,7 +788,7 @@ impl Settings {
         self.cue_cps = self.cue_cps.clamp(8.0, 30.0);
         if self.mqtt_filter.is_empty() { self.mqtt_filter = "all".into(); }
         if self.mqtt2_filter.is_empty() { self.mqtt2_filter = "all".into(); }
-        if !["gemini", "whisper"].contains(&self.cap_engine.as_str()) {
+        if !["gemini", "whisper", "tinyasr"].contains(&self.cap_engine.as_str()) {
             self.cap_engine = "gemini".into();
         }
         if !["others", "me", "both"].contains(&self.cap_source.as_str()) {
