@@ -145,7 +145,7 @@ pub fn supported(p: &Path) -> bool {
 }
 
 /// Текст PDF: спершу `pdftotext`, якщо він є; інакше None (тоді PDF пропускається з поясненням).
-fn pdf_text(p: &Path) -> Option<String> {
+pub fn pdf_text(p: &Path) -> Option<String> {
     let out = crate::tools::command(Path::new("pdftotext")).arg("-q").arg("-layout").arg(p).arg("-").output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned()).filter(|t| !t.trim().is_empty())
 }
