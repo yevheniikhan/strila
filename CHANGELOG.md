@@ -5,6 +5,8 @@ All notable changes to STRILA are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.4-beta] - 2026-12-31
+
 ### Added
 - **TinyASR** (Telegram, Apache 2.0) as a third local recogniser next to Whisper and Parakeet: 75 languages in
   language packs of 30–38 MB (Ukrainian, English and Russian share `en-ru-uk`), punctuation, capitals and word

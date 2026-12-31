@@ -165,9 +165,11 @@ pub fn download(pack: &str, progress: &dyn Fn(u64, u64), cancel: &AtomicBool) ->
     let total: u64 = items.iter().map(|i| i.2).sum();
     let mut base = 0;
     for (file, dst, size, sha) in items {
+        // спершу GitHub на закріпленій ревізії: файли там точно відповідають версії бібліотеки (на Hugging Face
+        // tinylid і tinypar вже інші); пакети мов однакові, тож Hugging Face лишається запасним джерелом
         let urls = [
-            format!("https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/{file}"),
             format!("https://raw.githubusercontent.com/dkaraush/tinyasr/{REV}/models/{file}"),
+            format!("https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/{file}"),
         ];
         let mut last = String::new();
         let mut ok = false;
