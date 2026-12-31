@@ -5,6 +5,8 @@ All notable changes to STRILA are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.5-beta] - 2026-12-31
+
 ### Added
 - **Working mode**: one choice under the logo fills every stage of every mode: Online · quality, Online · cheaper,
   Offline · GPU, Offline · CPU. Offline uses TinyASR or Whisper for live text, Parakeet or TinyASR for files,
