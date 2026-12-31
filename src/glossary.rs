@@ -331,7 +331,12 @@ job titles, units, and acronyms (add the expansion in \"note\").\n\
         if cancel.load(Ordering::Relaxed) { return Err(crate::i18n::t("trn.cancelled").into()); }
         let name = f.file_name().unwrap_or_default().to_string_lossy().to_string();
         let ext = f.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
-        if ext == "pdf" {
+        if ext == "pdf" && crate::oai::is_routed(model) {
+            // локальна модель чи OpenRouter не читають файли: текст PDF витягуємо самі
+            progress(crate::i18n::tf("gl.st_reading", &[&name]));
+            let t = crate::hints::pdf_text(f).ok_or_else(|| format!("{name}: no text layer"))?;
+            let _ = writeln!(texts, "<document name=\"{name}\">\n{}\n</document>", t.chars().take(300_000).collect::<String>());
+        } else if ext == "pdf" {
             // PDF модель читає сама: вантажимо файл і просимо терміни окремо
             progress(crate::i18n::tf("gl.st_reading", &[&name]));
             let up = client.upload(f, "application/pdf").map_err(|e| e.to_string())?;

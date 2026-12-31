@@ -917,7 +917,9 @@ fn load_transcript(path: &Path) -> Option<Transcript> {
 
 fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
     use crate::i18n::{t, tf};
-    let local = spec.engine == "whisper" && !matches!(spec.source, Source::Text { .. });
+    // готовий текст (живий транскрипт наради) і локальне розпізнавання можуть обійтися без ключа:
+    // тоді виконуються лише етапи з локальними моделями чи OpenRouter
+    let local = spec.engine == "whisper" || matches!(spec.source, Source::Text { .. });
     let mut spec_ai = spec.clone();
     if key.trim().is_empty() {
         if !local {

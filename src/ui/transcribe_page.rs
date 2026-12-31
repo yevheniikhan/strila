@@ -966,7 +966,7 @@ impl App {
             let dir = std::path::PathBuf::from(&s.output_dir).join("glossaries");
             let target = self.gloss_result.clone();
             self.tool_task(move |_| {
-                if key.trim().is_empty() { return Err(t("trn.no_key").into()); }
+                if key.trim().is_empty() && !crate::oai::is_routed(&model) { return Err(t("trn.no_key").into()); }
                 let c = crate::genai::Client::new(&key);
                 let (text, n, _) = crate::refine::build_glossary(&c, &model, &topic, &src, &tgt, &sample, true, 150).map_err(|e| e.to_string())?;
                 std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

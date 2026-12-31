@@ -87,6 +87,8 @@ pub struct Opts {
     pub volume: f32,
     /// лише прослухати в навушниках
     pub listen_only: bool,
+    /// локальний сервер озвучки (адреса, модель, голос) замість Gemini TTS
+    pub local_tts: Option<(String, String, String)>,
 }
 
 enum Cmd {
@@ -298,11 +300,17 @@ fn worker(rx: mpsc::Receiver<Cmd>, blocks: Arc<Mutex<Vec<Block>>>, busy: Arc<Ato
                     None => text.clone(),
                 };
                 set(&blocks, &notify, id, |b| { b.spoken = spoken.clone(); b.state = State::Synth; });
-                let pcm = match client.tts(&o.tts_model, &spoken, &o.voice, &o.style) {
-                    Ok(p) => Arc::new(p),
-                    Err(e) => { set(&blocks, &notify, id, |b| b.state = State::Failed(e.to_string())); busy.store(false, Ordering::Relaxed); continue; }
+                let pcm = match &o.local_tts {
+                    Some((url, model, voice)) => crate::vtx::local_tts(url, model, voice, &spoken),
+                    None => client.tts(&o.tts_model, &spoken, &o.voice, &o.style).map_err(|e| e.to_string()),
                 };
-                crate::costs::add(crate::costs::tts(&o.tts_model, spoken.chars().count(), pcm.len() as f64 / 24000.0));
+                let pcm = match pcm {
+                    Ok(p) => Arc::new(p),
+                    Err(e) => { set(&blocks, &notify, id, |b| b.state = State::Failed(e)); busy.store(false, Ordering::Relaxed); continue; }
+                };
+                if o.local_tts.is_none() {
+                    crate::costs::add(crate::costs::tts(&o.tts_model, spoken.chars().count(), pcm.len() as f64 / 24000.0));
+                }
                 let env = Arc::new(envelope(&pcm, 24000));
                 set(&blocks, &notify, id, |b| { b.env = env; b.pcm = Some(pcm.clone()); });
                 // звук тримаємо лише для останніх блоків

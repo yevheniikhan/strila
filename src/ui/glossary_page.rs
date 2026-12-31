@@ -317,7 +317,8 @@ impl App {
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(400));
                 } else if button(ui, p, Some(Icon::Search), t("gl.b_run"), 1, 0.0, 30.0).on_hover_text(t("gl.b_run_tip")).clicked() {
                     let key = self.sh.secrets.get(crate::secrets::GEMINI_KEY);
-                    if key.trim().is_empty() { self.gl.msg = t("trn.no_key").into(); }
+                    let routed = { let m = self.sh.settings.lock().unwrap().trn_gloss_model.clone(); crate::oai::is_routed(&m) };
+                    if key.trim().is_empty() && !routed { self.gl.msg = t("trn.no_key").into(); }
                     else if self.gl.files.is_empty() { self.gl.msg = t("gl.b_need_files").into(); }
                     else {
                         let (files, src, tgt, topic, max) = (self.gl.files.clone(), self.gl.src.trim().to_lowercase(), self.gl.tgt.trim().to_lowercase(),

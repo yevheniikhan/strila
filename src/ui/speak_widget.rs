@@ -14,7 +14,13 @@ use std::time::Duration;
 /// Знімок налаштувань для черги: ключ, пристрої, голос, переклад. `listen_only`: лише в навушники.
 pub fn speak_opts(sh: &Shared, s: &Settings, listen_only: bool) -> Result<crate::speak::Opts, String> {
     let key = sh.secrets.get(crate::secrets::GEMINI_KEY);
-    if key.trim().is_empty() {
+    // локальна озвучка (офлайн-режим або обраний локальний рушій) і локальна модель перекладу обходяться без ключа
+    let local_voice = crate::presets::is_offline(s) || s.trn_tts_engine == "local";
+    let local_tts = local_voice.then(|| {
+        (s.local_tts_url.clone(), s.local_tts_model.clone(), s.local_tts_voice.clone())
+    });
+    let needs_key = !local_voice || (s.spk_translate && !crate::oai::is_routed(&s.trn_text_model));
+    if key.trim().is_empty() && needs_key {
         return Err(t("spk.need_key").into());
     }
     let headphones = if s.output_device == DEV_NONE || s.output_device == DEV_SAME { DEV_DEFAULT.to_string() } else { s.output_device.clone() };
@@ -48,6 +54,7 @@ pub fn speak_opts(sh: &Shared, s: &Settings, listen_only: bool) -> Result<crate:
         devices,
         volume: s.spk_volume,
         listen_only,
+        local_tts,
     })
 }
 

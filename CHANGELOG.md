@@ -10,6 +10,14 @@ All notable changes to STRILA are documented here. The format follows
 ### Fixed
 - Captions with TinyASR chosen as the recogniser were still sent to Gemini Transcribe Live: the captions start code
   knew only Gemini and Whisper. TinyASR now runs locally, without the internet or a Gemini key.
+- A checked list of other places that asked for Gemini although a local engine was chosen:
+  - Speak text now voices with the local speech server in an offline mode or when the local voice engine is selected,
+    and needs no Gemini key unless it translates with a Gemini model.
+  - The meeting summary from the live transcript ran into "no key" even with a local model; it now runs the stages
+    that use local or OpenRouter models.
+  - Caption proofreading with a local model started only when a Gemini key was saved.
+  - The glossary builders (from a topic and from files) asked for a Gemini key with a local model; PDFs are now read
+    locally for local models.
 
 ### Added
 - Captions: proofreading is an optional switch with its own model; a local model proofreads without a Gemini key.
