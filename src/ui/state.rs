@@ -484,7 +484,8 @@ impl Shared {
             return;
         }
         let s = self.settings.lock().unwrap().clone();
-        let engine = if s.cap_engine == "whisper" { "whisper" } else { "gemini" };
+        // рушій розпізнавання саме той, що обрано: локальні TinyASR і Whisper не йдуть у хмару
+        let engine = match s.cap_engine.as_str() { "whisper" => "whisper", "tinyasr" => "tinyasr", _ => "gemini" };
         if engine == "gemini" && self.precheck(&s).is_some() {
             self.status(t("conn.need_key").into(), Level::Error);
             return;
@@ -584,7 +585,8 @@ impl Shared {
         let cfg = crate::cues::CueCfg { line_chars: s.cue_chars as usize, cps: s.cue_cps, ..Default::default() };
         let want = s.overlay_mode == "reviewed";
         let key = if want { self.secrets.get(crate::secrets::GEMINI_KEY) } else { String::new() };
-        let sig = if want && !key.is_empty() {
+        // локальна модель (local/…) чи OpenRouter вичитують і без ключа Gemini
+        let sig = if want && (!key.is_empty() || crate::oai::is_routed(&s.rev_model)) {
             format!("{}|{}|{}|{}|{}", s.rev_model, s.rev_search, s.rev_delay_s, s.mqtt_enabled || s.mqtt2_enabled, key.len())
         } else { String::new() };
         let changed = *self.review_sig.lock().unwrap() != sig;

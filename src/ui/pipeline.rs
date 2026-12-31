@@ -196,6 +196,16 @@ impl App {
         row(ui, p, t("pl.asr"), |ui| segmented(ui, p, &mut s.cap_engine, &live_asr_options(false), None));
         hint(ui, p, &live_asr_hint(&s.cap_engine));
         row(ui, p, t("pl.speech_lang"), |ui| super::lang_combo_opt(ui, "pl-cap-lang", &mut s.cap_lang, Some(("auto", t("cap.auto")))));
+        // вичитка необов'язкова: без неї рядки з'являються одразу
+        let mut proof = s.overlay_mode == "reviewed";
+        row(ui, p, t("pl.proofread"), |ui| switch(ui, &mut proof, t("pl.proofread_on")));
+        if proof != (s.overlay_mode == "reviewed") {
+            s.overlay_mode = if proof { "reviewed".into() } else { "live".into() };
+        }
+        if proof {
+            row(ui, p, t("vt.model"), |ui| super::transcribe_page::model_combo(ui, p, "pl-rev-model", &mut s.rev_model, "text"));
+            hint(ui, p, t("pl.proofread_hint"));
+        }
         row(ui, p, t("pl.translate"), |ui| switch(ui, &mut s.cap_translate, t("pl.translate_on")));
         if s.cap_translate {
             row(ui, p, t("pl.target"), |ui| super::lang_combo(ui, "pl-cap-target", &mut s.cap_target));

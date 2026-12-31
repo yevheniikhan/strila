@@ -5,6 +5,15 @@ All notable changes to STRILA are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.6-beta] - 2026-12-31
+
+### Fixed
+- Captions with TinyASR chosen as the recogniser were still sent to Gemini Transcribe Live: the captions start code
+  knew only Gemini and Whisper. TinyASR now runs locally, without the internet or a Gemini key.
+
+### Added
+- Captions: proofreading is an optional switch with its own model; a local model proofreads without a Gemini key.
+
 ## [0.9.5-beta] - 2026-12-31
 
 ### Added
