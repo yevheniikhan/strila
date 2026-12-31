@@ -183,8 +183,27 @@ pub fn download(pack: &str, progress: &dyn Fn(u64, u64), cancel: &AtomicBool) ->
         if !ok { return Err(last); }
         base += size;
     }
+    let _ = std::fs::write(rev_path(name), REV);
     invalidate();
     Ok(())
+}
+
+fn rev_path(pack: &str) -> PathBuf {
+    dir().join(format!("{pack}.rev"))
+}
+
+/// Пакет завантажено для іншої ревізії бібліотеки (після оновлення STRILA): варто завантажити заново.
+/// Без позначки (старі встановлення) вважаємо пакет поточним.
+pub fn outdated(pack: &str) -> bool {
+    std::fs::read_to_string(rev_path(pack)).map(|r| r.trim() != REV).unwrap_or(false)
+}
+
+/// Завантажує пакет і допоміжні файли заново під поточну ревізію.
+pub fn update(pack: &str, progress: &dyn Fn(u64, u64), cancel: &AtomicBool) -> Result<(), String> {
+    let _ = std::fs::remove_file(pack_path(pack));
+    for (f, _, _) in AUX { let _ = std::fs::remove_file(dir().join(f)); }
+    invalidate();
+    download(pack, progress, cancel)
 }
 
 pub fn delete(pack: &str) -> Result<u64, String> {
@@ -193,6 +212,7 @@ pub fn delete(pack: &str) -> Result<u64, String> {
     if p.exists() {
         std::fs::remove_file(&p).map_err(|e| e.to_string())?;
     }
+    let _ = std::fs::remove_file(rev_path(pack));
     invalidate();
     if installed().is_empty() {
         for (f, _, _) in AUX { let _ = std::fs::remove_file(dir().join(f)); }

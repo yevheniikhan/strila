@@ -216,6 +216,20 @@ pub struct Settings {
     /// мова субтитрів («auto» або код), друга мова для двомовних заходів («» немає)
     pub cap_lang: String,
     pub cap_lang2: String,
+    /// переклад живих субтитрів, мова перекладу, показ оригіналу над перекладом
+    pub cap_translate: bool,
+    pub cap_target: String,
+    pub cap_show_original: bool,
+    /// загальний режим роботи: online_quality | online_cheap | offline_gpu | offline_cpu | custom
+    pub work_mode: String,
+    /// переклад тексту (живі субтитри, підказки): gemini | deepl | local | openrouter; моделі LLM для кожного
+    pub mt_provider: String,
+    pub mt_gemini_model: String,
+    pub mt_local_model: String,
+    pub mt_or_model: String,
+    /// після наради: вичитати транскрипт (довше), зробити підсумок
+    pub meet_proofread: bool,
+    pub meet_summary: bool,
     /// «Написати й озвучити»: куди звучить, переклад, голос, швидкі фрази
     pub spk_vmic: bool,
     pub spk_headphones: bool,
@@ -554,6 +568,16 @@ impl Default for Settings {
             cap_source: "others".into(),
             cap_lang: "uk".into(),
             cap_lang2: String::new(),
+            cap_translate: false,
+            cap_target: "uk".into(),
+            cap_show_original: true,
+            work_mode: "online_quality".into(),
+            mt_provider: "gemini".into(),
+            mt_gemini_model: "gemini-3.8-flash".into(),
+            mt_local_model: String::new(),
+            mt_or_model: String::new(),
+            meet_proofread: false,
+            meet_summary: true,
             overlay_mode: "live".into(),
             cue_chars: 42,
             cue_cps: 15.0,
@@ -841,6 +865,11 @@ impl Settings {
         self.cue_cps = self.cue_cps.clamp(8.0, 30.0);
         if self.mqtt_filter.is_empty() { self.mqtt_filter = "all".into(); }
         if self.mqtt2_filter.is_empty() { self.mqtt2_filter = "all".into(); }
+        if !crate::mt::PROVIDERS.iter().any(|(k, _)| *k == self.mt_provider) { self.mt_provider = "gemini".into(); }
+        if !crate::presets::MODES.iter().any(|m| m.key == self.work_mode) && self.work_mode != "custom" {
+            self.work_mode = "online_quality".into();
+        }
+        if self.cap_target.is_empty() { self.cap_target = "uk".into(); }
         if !["gemini", "whisper", "tinyasr"].contains(&self.cap_engine.as_str()) {
             self.cap_engine = "gemini".into();
         }

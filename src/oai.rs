@@ -293,6 +293,8 @@ pub struct LocalModel {
     pub params: String,
     pub quant: String,
     pub family: String,
+    /// sha256 маніфесту (для перевірки оновлень у реєстрі Ollama)
+    pub digest: String,
 }
 
 pub fn parse_tags(v: &Value) -> Vec<LocalModel> {
@@ -304,6 +306,7 @@ pub fn parse_tags(v: &Value) -> Vec<LocalModel> {
             params: m["details"]["parameter_size"].as_str().unwrap_or("").to_string(),
             quant: m["details"]["quantization_level"].as_str().unwrap_or("").to_string(),
             family: m["details"]["family"].as_str().unwrap_or("").to_string(),
+            digest: m["digest"].as_str().unwrap_or("").trim_start_matches("sha256:").to_string(),
         })
     }).collect()
 }
@@ -311,6 +314,27 @@ pub fn parse_tags(v: &Value) -> Vec<LocalModel> {
 fn tags_cache() -> &'static RwLock<Vec<LocalModel>> {
     static C: OnceLock<RwLock<Vec<LocalModel>>> = OnceLock::new();
     C.get_or_init(Default::default)
+}
+
+/// Адреса маніфесту моделі в реєстрі Ollama (None для моделей з Hugging Face та інших реєстрів).
+pub fn registry_manifest_url(name: &str) -> Option<String> {
+    if name.starts_with("hf.co/") || name.contains('.') && name.split('/').next().is_some_and(|h| h.contains('.')) {
+        return None;
+    }
+    let (repo, tag) = name.rsplit_once(':').unwrap_or((name, "latest"));
+    let repo = if repo.contains('/') { repo.to_string() } else { format!("library/{repo}") };
+    Some(format!("https://registry.ollama.ai/v2/{repo}/manifests/{tag}"))
+}
+
+/// sha256 маніфесту моделі в реєстрі Ollama: якщо відрізняється від локального, є новіша версія.
+pub fn ollama_remote_digest(name: &str) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let url = registry_manifest_url(name).ok_or_else(|| "not in the Ollama registry".to_string())?;
+    let r = agent(20).get(&url).set("Accept", "application/vnd.docker.distribution.manifest.v2+json")
+        .call().map_err(|e| e.to_string())?;
+    let mut body = Vec::new();
+    std::io::Read::read_to_end(&mut r.into_reader(), &mut body).map_err(|e| e.to_string())?;
+    Ok(Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Версія Ollama, якщо сервер відповідає.
@@ -367,6 +391,9 @@ mod tests {
 
     #[test]
     fn routing_parsing_and_helpers() {
+        assert_eq!(registry_manifest_url("gemma4:12b").as_deref(), Some("https://registry.ollama.ai/v2/library/gemma4/manifests/12b"));
+        assert_eq!(registry_manifest_url("user/model").as_deref(), Some("https://registry.ollama.ai/v2/user/model/manifests/latest"));
+        assert!(registry_manifest_url("hf.co/org/m:Q4").is_none());
         assert!(is_routed("local/qwen3.5:9b") && is_routed("openrouter/qwen/qwen3.5-27b") && !is_routed("gemini-4-carbon"));
         assert_eq!(root("http://localhost:11434/v1/"), "http://localhost:11434");
         assert_eq!(strip_think("<think>hmm</think>\nВідповідь"), "Відповідь");

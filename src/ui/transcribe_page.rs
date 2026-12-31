@@ -22,8 +22,6 @@ impl App {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
         }
         self.trn_live(ui, p, running);
-        self.trn_meeting(ui, p, &mut s, running);
-        self.trn_captions(ui, p, &mut s);
         ui.add_enabled_ui(!running, |ui| {
             self.trn_source(ui, p, &mut s);
             self.trn_scenario(ui, p, &mut s);
@@ -33,9 +31,6 @@ impl App {
             self.trn_options(ui, p, &mut s);
             self.trn_dub(ui, p, &mut s);
             self.trn_glossary(ui, p, &mut s);
-            self.trn_tools(ui, p);
-            self.trn_whisper(ui, p, &mut s);
-            self.trn_maintenance(ui, p);
         });
         *self.sh.settings.lock().unwrap() = s.clone();
         self.trn_run(ui, p, &s, running);
@@ -412,6 +407,53 @@ impl App {
                 }
             }
         });
+        // оновлення й видалення встановленого рушія
+        if installed && !busy {
+            let upd = super::models_page::tts_updates(e.id);
+            let del_id = egui::Id::new(("ltts-del", e.id));
+            let confirm: bool = ui.data(|d| d.get_temp(del_id).unwrap_or(false));
+            row(ui, p, "", |ui| {
+                if let Some(list) = &upd {
+                    ui.label(RichText::new(tf("ltts.updates", &[&list.join(", ")])).font(ui_font(12.0)).color(p.ok));
+                }
+                let lbl = if upd.is_some() { t("comp.update") } else { t("ltts.upgrade") };
+                if button(ui, p, Some(Icon::Refresh), lbl, 0, 0.0, 26.0).on_hover_text(t("ltts.upgrade_tip")).clicked() {
+                    let (busy, logv, cancel, id) = (self.ltts_busy.clone(), self.ltts_log.clone(), self.ltts_cancel.clone(), e.id);
+                    busy.store(true, Ordering::Relaxed);
+                    cancel.store(false, Ordering::Relaxed);
+                    logv.lock().unwrap().clear();
+                    let ctx = ui.ctx().clone();
+                    std::thread::spawn(move || {
+                        let push = |l: String| {
+                            let mut g = logv.lock().unwrap();
+                            g.push(l);
+                            let n = g.len();
+                            if n > 200 { g.drain(..n - 200); }
+                            ctx.request_repaint();
+                        };
+                        let r = lt::upgrade(id, &push, &cancel);
+                        if r.is_ok() { super::models_page::clear_tts_updates(id); }
+                        push(match r { Ok(()) => t("ltts.done").to_string(), Err(e) => tf("ltts.failed", &[&e]) });
+                        busy.store(false, Ordering::Relaxed);
+                    });
+                }
+                if !confirm {
+                    if button(ui, p, Some(Icon::Close), t("comp.delete"), 0, 0.0, 26.0).clicked() {
+                        ui.data_mut(|d| d.insert_temp(del_id, true));
+                    }
+                } else {
+                    ui.label(RichText::new(t("ltts.delete_sure")).font(ui_font(12.0)).color(p.warn));
+                    if button(ui, p, None, t("models.delete_yes"), 2, 0.0, 26.0).clicked() {
+                        ui.data_mut(|d| d.insert_temp(del_id, false));
+                        let r = lt::uninstall(e.id);
+                        self.sh.status(match r { Ok(b) => tf("comp.freed", &[&format!("{:.0}", b as f64 / 1e6)]), Err(err) => err }, crate::gemini::Level::Info);
+                    }
+                    if button(ui, p, None, t("models.keep"), 0, 0.0, 26.0).clicked() {
+                        ui.data_mut(|d| d.insert_temp(del_id, false));
+                    }
+                }
+            });
+        }
         let logv = self.ltts_log.lock().unwrap();
         if !logv.is_empty() {
             let tail: Vec<String> = logv.iter().rev().take(4).rev().cloned().collect();
@@ -1072,6 +1114,11 @@ impl App {
             row(ui, p, t("ta.installed"), |ui| {
                 for pk in &inst {
                     ui.label(RichText::new(pk).font(mono(12.0)).color(p.ok));
+                    if crate::tinyasr::outdated(pk) && ui.add_enabled(!busy, egui::Button::new(RichText::new(t("comp.update")).font(ui_font(12.0)))).on_hover_text(t("models.has_update")).clicked() {
+                        let (pk, cancel) = (pk.clone(), self.dl_cancel.clone());
+                        cancel.store(false, Ordering::Relaxed);
+                        self.tool_task(move |cb| crate::tinyasr::update(&pk, cb, &cancel).map(|_| format!("TinyASR {pk}")));
+                    }
                     if ui.add_enabled(!busy, egui::Button::new(RichText::new("×").font(ui_font(12.0)))).on_hover_text(t("models.delete")).clicked() {
                         let pk = pk.clone();
                         self.tool_task(move |_| crate::tinyasr::delete(&pk).map(|b| tf("comp.freed", &[&format!("{:.0}", b as f64 / 1e6)])));
@@ -1123,6 +1170,11 @@ impl App {
         row(ui, p, crate::parakeet::NAME, |ui| {
             if crate::parakeet::installed() {
                 ui.label(RichText::new(t("models.have")).font(ui_font(12.0)).color(p.ok));
+                if crate::parakeet::outdated() && ui.add_enabled(!busy, egui::Button::new(RichText::new(t("comp.update")).font(ui_font(12.0)))).clicked() {
+                    let cancel = self.dl_cancel.clone();
+                    cancel.store(false, Ordering::Relaxed);
+                    self.tool_task(move |cb| crate::parakeet::update(cb, &cancel).map(|_| crate::parakeet::NAME.to_string()));
+                }
                 if ui.add_enabled(!busy, egui::Button::new(RichText::new(t("models.delete_yes")).font(ui_font(12.0)))).clicked() {
                     self.tool_task(|_| crate::parakeet::delete().map(|b| tf("comp.freed", &[&format!("{:.0}", b as f64 / 1e6)])));
                 }
@@ -1379,6 +1431,20 @@ impl App {
     }
 }
 
+/// «Більше параметрів»: посилання в потрібні розділи налаштувань.
+pub(super) fn more_links(ui: &mut egui::Ui, p: &Pal, insp: &mut Option<super::Page>, pages: &[(super::Page, &str)]) {
+    ui.add_space(10.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(t("pl.more")).font(semibold(12.5)).color(p.text3));
+        for (pg, key) in pages {
+            if ui.add(egui::Label::new(RichText::new(format!("{} ›", t(key))).font(ui_font(12.5)).color(p.accent)).sense(egui::Sense::click())).clicked() {
+                *insp = Some(*pg);
+            }
+            ui.add_space(8.0);
+        }
+    });
+}
+
 // ================================================================ наради, Whisper, оновлення
 impl App {
     /// Після зупинки запису наради: одразу транскрибувати й підсумувати (якщо зараз ніщо інше не виконується).
@@ -1392,7 +1458,12 @@ impl App {
         let key = self.sh.secrets.get(crate::secrets::GEMINI_KEY);
         // є живий транскрипт: одразу підсумок з нього (швидко), якщо не попросили перерозпізнати весь запис
         if let Some(tr) = done.live.filter(|_| !s.meet_retranscribe) {
-            if key.trim().is_empty() {
+            if !s.meet_summary && !s.meet_proofread {
+                self.sh.status(t("meet.live_saved").into(), crate::gemini::Level::Ok);
+                return;
+            }
+            // локальна модель (local/…) чи OpenRouter працюють і без ключа Gemini
+            if key.trim().is_empty() && !crate::oai::is_routed(&s.trn_text_model) {
                 self.sh.status(t("meet.live_saved_no_key").into(), crate::gemini::Level::Info);
                 return;
             }
@@ -1400,10 +1471,11 @@ impl App {
                 source: crate::transcribe::Source::Text { title: tr.title.clone(), transcript: tr },
                 out_root: std::path::PathBuf::from(&s.output_dir),
                 folder: path.parent().map(|p| p.to_path_buf()),
-                proofread: s.trn_proofread,
-                search: s.trn_search,
-                summary_short: s.trn_summary_short,
-                summary_detailed: true,
+                proofread: s.meet_proofread,
+                proof_model: s.trn_text_model.clone(),
+                search: s.trn_search && s.meet_proofread && !crate::oai::is_routed(&s.trn_text_model),
+                summary_short: s.trn_summary_short && s.meet_summary,
+                summary_detailed: s.meet_summary,
                 summary_lang: s.trn_summary_lang.clone(),
                 text_model: s.trn_text_model.clone(),
                 thinking: s.trn_thinking.clone(),
@@ -1437,11 +1509,30 @@ impl App {
         }
     }
 
-    fn trn_meeting(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings, job_running: bool) {
-        if !section_header(ui, p, "trn-meet", t("meet.h"), true) {
-            return;
-        }
+    /// Сторінка «Нарада»: запис, живе розпізнавання, обробка після зупинки й хід обробки.
+    pub(super) fn page_meeting(&mut self, ui: &mut egui::Ui, p: &Pal) {
+        let mut s = self.sh.settings.lock().unwrap().clone();
+        let running = self.trn_job.state.lock().unwrap().running;
+        if running { ui.ctx().request_repaint_after(std::time::Duration::from_millis(300)); }
+        hint(ui, p, t("meet.about"));
         ui.add_space(6.0);
+        self.trn_meeting(ui, p, &mut s, running);
+        if running { self.trn_live(ui, p, running); }
+        more_links(ui, p, &mut self.insp, &[(super::Page::Audio, "nav.audio"), (super::Page::Models, "nav.models")]);
+        *self.sh.settings.lock().unwrap() = s;
+    }
+
+    /// Сторінка «Субтитри»: джерело, розпізнавання, переклад, результат і рядки наживо.
+    pub(super) fn page_captions(&mut self, ui: &mut egui::Ui, p: &Pal) {
+        let mut s = self.sh.settings.lock().unwrap().clone();
+        hint(ui, p, t("capp.about"));
+        ui.add_space(6.0);
+        self.trn_captions(ui, p, &mut s);
+        more_links(ui, p, &mut self.insp, &[(super::Page::Subtitles, "nav.subtitles"), (super::Page::Audio, "nav.audio"), (super::Page::Models, "nav.models")]);
+        *self.sh.settings.lock().unwrap() = s;
+    }
+
+    fn trn_meeting(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings, job_running: bool) {
         let rec = self.sh.meeting_info();
         ui.add_enabled_ui(rec.is_none(), |ui| {
             let mut srcs = vec![("loopback", t("aud.k_loopback").to_string()), ("device", t("meet.src_device").to_string())];
@@ -1455,25 +1546,23 @@ impl App {
             }
             let mics = self.inputs.clone();
             row(ui, p, t("meet.me"), |ui| Self::device_combo(ui, "meet-mic", &mut s.meet_mic, &mics, &[(crate::config::DEV_SAME, "meet.mic_same")]));
-            let lives = [("gemini", t("meet.live_gemini").to_string()), ("tinyasr", "TinyASR".to_string()), ("whisper", "Whisper".to_string()), ("off", t("meet.live_off").to_string())];
-            row(ui, p, t("meet.live"), |ui| segmented(ui, p, &mut s.meet_live, &lives, None));
-            if s.meet_live == "whisper" && crate::whisper::installed().is_empty() {
-                hint(ui, p, t("whisper.none_installed"));
-            }
-            if s.meet_live == "tinyasr" && crate::tinyasr::installed().is_empty() {
-                hint(ui, p, t("ta.no_model"));
-            }
-            hint(ui, p, match s.meet_live.as_str() {
-                "gemini" => t("meet.live_gemini_hint"),
-                "tinyasr" => t("ta.live_hint"),
-                "whisper" => t("meet.live_whisper_hint"),
-                _ => t("meet.live_off_hint"),
-            });
+            row(ui, p, t("pl.asr"), |ui| segmented(ui, p, &mut s.meet_live, &super::pipeline::live_asr_options(true), None));
+            hint(ui, p, &super::pipeline::live_asr_hint(&s.meet_live));
             row(ui, p, "", |ui| switch(ui, &mut s.meet_auto, t("meet.auto")));
-            if s.meet_auto && s.meet_live != "off" {
-                row(ui, p, "", |ui| switch(ui, &mut s.meet_retranscribe, t("meet.retranscribe")));
+            if s.meet_auto {
+                row(ui, p, "", |ui| switch(ui, &mut s.meet_summary, t("meet.summary")));
+                row(ui, p, "", |ui| switch(ui, &mut s.meet_proofread, t("meet.proofread")));
+                if s.meet_summary || s.meet_proofread {
+                    row(ui, p, t("meet.text_model"), |ui| model_combo(ui, p, "meet-model", &mut s.trn_text_model, "text"));
+                }
+                if s.meet_live != "off" {
+                    row(ui, p, "", |ui| switch(ui, &mut s.meet_retranscribe, t("meet.retranscribe")));
+                }
             }
         });
+        if rec.is_some() && s.meet_live != "off" {
+            self.live_lines_box(ui, p);
+        }
         ui.add_space(4.0);
         row(ui, p, "", |ui| {
             if self.sh.meeting_busy.load(Ordering::Relaxed) {
@@ -1487,6 +1576,7 @@ impl App {
                 meter_pair(ui, p, [t("meet.others_short"), t("meet.me_short")], [a, b], 170.0);
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
             } else if button(ui, p, Some(Icon::Mic), t("meet.start"), 1, 0.0, 30.0).clicked() {
+                s.live_mode = "meeting".into();
                 *self.sh.settings.lock().unwrap() = s.clone();
                 self.sh.toggle_meeting();
             }
@@ -1498,28 +1588,50 @@ impl App {
         ui.add_space(8.0);
     }
 
+    /// Останні рядки живого розпізнавання (наради чи субтитрів) просто на сторінці режиму.
+    pub(super) fn live_lines_box(&mut self, ui: &mut egui::Ui, p: &Pal) {
+        let (lines, partial) = {
+            let l = self.sh.live.lock().unwrap();
+            let tail = |q: &std::collections::VecDeque<super::state::Line>| { let mut v: Vec<_> = q.iter().rev().filter(|x| !x.event).take(6).cloned().collect(); v.reverse(); v };
+            ([tail(&l.lines[0]), tail(&l.lines[1])], l.partial.clone())
+        };
+        ui.add_space(6.0);
+        egui::Frame::new().fill(p.raised).stroke(egui::Stroke::new(1.0_f32, p.border)).corner_radius(R).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.columns(2, |cols| {
+                for (i, col) in cols.iter_mut().enumerate() {
+                    col.label(caps(if i == 0 { t("meet.others") } else { t("meet.me") }, p));
+                    for l in &lines[i] {
+                        let c = if l.mt { p.accent } else { p.text };
+                        col.label(RichText::new(&l.text).font(ui_font(12.5)).color(c));
+                    }
+                    if !partial[i].is_empty() {
+                        col.label(RichText::new(&partial[i]).font(ui_font(12.5)).color(p.text3));
+                    }
+                    if lines[i].is_empty() && partial[i].is_empty() {
+                        col.label(RichText::new(t("meet.live_wait")).font(ui_font(12.0)).color(p.text3));
+                    }
+                }
+            });
+        });
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
+    }
+
     /// «Лише субтитри»: живе розпізнавання без перекладу; джерела ті самі, що для наради.
     fn trn_captions(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings) {
-        if !section_header(ui, p, "trn-cap", t("cap.h"), false) {
-            return;
-        }
-        ui.add_space(6.0);
         let on = self.sh.captions_on();
         ui.add_enabled_ui(!on, |ui| {
             let who = [("others", t("cap.main").to_string()), ("me", t("cap.mic2").to_string()), ("both", t("cap.both").to_string())];
-            row(ui, p, t("cap.who"), |ui| segmented(ui, p, &mut s.cap_source, &who, None));
+            row(ui, p, t("pl.source"), |ui| segmented(ui, p, &mut s.cap_source, &who, None));
             hint(ui, p, t("cap.main_hint"));
-            row(ui, p, t("cap.lang"), |ui| super::lang_combo_opt(ui, "cap-lang", &mut s.cap_lang, Some(("auto", t("cap.auto")))));
+            self.caption_pipeline(ui, p, s);
             row(ui, p, t("cap.lang2"), |ui| super::lang_combo_opt(ui, "cap-lang2", &mut s.cap_lang2, Some(("", t("cap.none")))));
-            hint(ui, p, t("cap.lang_hint"));
-            let eng = [("gemini", t("meet.live_gemini").to_string()), ("tinyasr", "TinyASR".to_string()), ("whisper", "Whisper".to_string())];
-            row(ui, p, t("meet.live"), |ui| segmented(ui, p, &mut s.cap_engine, &eng, None));
-            if s.cap_engine == "whisper" && crate::whisper::installed().is_empty() {
-                hint(ui, p, t("whisper.none_installed"));
-            }
-            if s.cap_engine == "tinyasr" {
-                hint(ui, p, if crate::tinyasr::installed().is_empty() { t("ta.no_model") } else { t("ta.live_hint") });
-            }
+        });
+        // результат можна вмикати й під час роботи
+        row(ui, p, t("pl.result"), |ui| {
+            switch(ui, &mut s.overlay_enabled, t("pl.on_screen"));
+            ui.add_space(12.0);
+            switch(ui, &mut s.mqtt_enabled, t("pl.mqtt"))
         });
         ui.add_space(4.0);
         row(ui, p, "", |ui| {
@@ -1529,10 +1641,15 @@ impl App {
                 }
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
             } else if button(ui, p, Some(Icon::Subtitles), t("cap.start"), 1, 0.0, 30.0).clicked() {
+                // F9 і кнопка в меню далі запускають той самий режим
+                s.live_mode = "captions".into();
                 *self.sh.settings.lock().unwrap() = s.clone();
                 self.sh.toggle_captions();
             }
         });
+        if on {
+            self.live_lines_box(ui, p);
+        }
         hint(ui, p, t("cap.hint"));
         ui.add_space(8.0);
     }
@@ -1628,8 +1745,49 @@ impl App {
         ui.add_space(8.0);
     }
 
+    /// Сторінка «Програма»: оновлення, скидання налаштувань, журнал.
+    pub(super) fn page_program(&mut self, ui: &mut egui::Ui, p: &Pal) {
+        self.trn_maintenance(ui, p);
+        if section_header(ui, p, "prog-reset", t("prog.reset_h"), true) {
+            ui.add_space(6.0);
+            hint(ui, p, t("prog.reset_about"));
+            let id = egui::Id::new("prog-reset-confirm");
+            let confirm: bool = ui.data(|d| d.get_temp(id).unwrap_or(false));
+            row(ui, p, "", |ui| {
+                if !confirm {
+                    if button(ui, p, Some(Icon::Rotate), t("prog.reset"), 0, 0.0, 28.0).clicked() {
+                        ui.data_mut(|d| d.insert_temp(id, true));
+                    }
+                } else {
+                    ui.label(RichText::new(t("prog.reset_sure")).font(ui_font(12.5)).color(p.warn));
+                    if button(ui, p, None, t("prog.reset_yes"), 2, 0.0, 28.0).clicked() {
+                        let old = self.sh.settings.lock().unwrap().clone();
+                        let mut fresh = Settings::default();
+                        // мова інтерфейсу, тека результатів і розмір вікна лишаються, щоб не загубити записи й звичний вигляд
+                        fresh.ui_lang = old.ui_lang.clone();
+                        fresh.output_dir = old.output_dir.clone();
+                        fresh.window_w = old.window_w;
+                        fresh.window_h = old.window_h;
+                        fresh.native_titlebar = old.native_titlebar;
+                        *self.sh.settings.lock().unwrap() = fresh;
+                        self.sh.save_settings();
+                        ui.data_mut(|d| d.insert_temp(id, false));
+                        self.sh.status(t("prog.reset_done").into(), crate::gemini::Level::Ok);
+                    }
+                    if button(ui, p, None, t("models.keep"), 0, 0.0, 28.0).clicked() {
+                        ui.data_mut(|d| d.insert_temp(id, false));
+                    }
+                }
+            });
+            ui.add_space(8.0);
+        }
+        if section_header(ui, p, "prog-log", t("nav.log"), false) {
+            self.page_log(ui, p);
+        }
+    }
+
     fn trn_maintenance(&mut self, ui: &mut egui::Ui, p: &Pal) {
-        if !section_header(ui, p, "trn-maint", t("upd.h"), std::env::var("STRILA_OPEN_ALL").is_ok()) {
+        if !section_header(ui, p, "trn-maint", t("upd.h"), true) {
             return;
         }
         ui.add_space(6.0);

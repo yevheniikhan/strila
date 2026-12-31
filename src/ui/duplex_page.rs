@@ -54,6 +54,10 @@ fn on_event(st: DxShared) -> duplex::OnEvent {
 impl App {
     pub(super) fn page_duplex(&mut self, ui: &mut egui::Ui, p: &Pal) {
         let mut s = self.sh.settings.lock().unwrap().clone();
+        if crate::presets::is_offline(&s) {
+            ui.label(RichText::new(t("dx.online_only")).font(ui_font(12.5)).color(p.warn));
+            ui.add_space(6.0);
+        }
         let running = self.dx.lock().unwrap().running;
         if running {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));

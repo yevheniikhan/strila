@@ -30,11 +30,25 @@ struct St {
     or_info: String,
     or_busy: bool,
     or_filter: String,
+    /// перевірка оновлень: моделі Ollama з новішою версією в реєстрі, застарілі пакети локальних голосів
+    ollama_updates: Vec<String>,
+    tts_updates: Vec<(String, Vec<String>)>,
+    upd_busy: bool,
+    upd_msg: String,
 }
 
 fn st() -> &'static Mutex<St> {
     static S: OnceLock<Mutex<St>> = OnceLock::new();
     S.get_or_init(|| Mutex::new(St { task: "all".into(), ..Default::default() }))
+}
+
+/// Застарілі пакети локального голосу після перевірки оновлень.
+pub(super) fn tts_updates(id: &str) -> Option<Vec<String>> {
+    st().lock().unwrap().tts_updates.iter().find(|x| x.0 == id).map(|x| x.1.clone())
+}
+
+pub(super) fn clear_tts_updates(id: &str) {
+    st().lock().unwrap().tts_updates.retain(|x| x.0 != id);
 }
 
 pub fn gb(bytes: u64) -> String {
@@ -151,9 +165,21 @@ impl App {
         let mut s = self.sh.settings.lock().unwrap().clone();
         hint(ui, p, t("models.about"));
         ui.add_space(8.0);
+        if section_header(ui, p, "models-mode", t("wm.h"), true) {
+            self.work_mode_rows(ui, p, &mut s);
+            ui.add_space(8.0);
+        }
+        self.models_update_check(ui, p, &s);
+        ui.add_space(8.0);
         self.models_ollama(ui, p, &mut s);
         ui.add_space(10.0);
         self.models_openrouter(ui, p, &mut s);
+        ui.add_space(10.0);
+        card(ui, p, |ui| {
+            ui.label(RichText::new("DeepL").font(semibold(14.5)).color(p.text));
+            hint(ui, p, t("pl.deepl_about"));
+            self.deepl_key_rows(ui, p);
+        });
         ui.add_space(10.0);
         if section_header(ui, p, "models-whisper", t("models.asr_h"), true) {
             hint(ui, p, t("models.asr_about"));
@@ -175,6 +201,54 @@ impl App {
         }
         self.trn_tools(ui, p);
         *self.sh.settings.lock().unwrap() = s;
+    }
+
+    /// Одна кнопка перевіряє оновлення всіх встановлених моделей: Ollama, Whisper, локальних голосів.
+    fn models_update_check(&mut self, ui: &mut egui::Ui, p: &Pal, s: &Settings) {
+        let busy = st().lock().unwrap().upd_busy;
+        row(ui, p, "", |ui| {
+            if ui.add_enabled(!busy, egui::Button::new(RichText::new(t("models.check_all")).font(ui_font(12.5)))).clicked() {
+                st().lock().unwrap().upd_busy = true;
+                let url = s.local_llm_url.clone();
+                let wh = self.wh_catalog.clone();
+                let ctx = ui.ctx().clone();
+                std::thread::spawn(move || {
+                    let mut found = 0usize;
+                    let tags = oai::ollama_tags(&url).unwrap_or_default();
+                    let mut ollama = vec![];
+                    for m in &tags {
+                        if let Ok(d) = oai::ollama_remote_digest(&m.name) {
+                            if !m.digest.is_empty() && d != m.digest { ollama.push(m.name.clone()); }
+                        }
+                    }
+                    found += ollama.len();
+                    let cat = crate::whisper::catalog();
+                    if let Ok(remote) = &cat {
+                        for l in crate::whisper::installed() {
+                            if remote.iter().any(|r| r.name == l.name && crate::whisper::has_update(&l, r)) { found += 1; }
+                        }
+                    }
+                    *wh.lock().unwrap() = Some(cat);
+                    let mut tts = vec![];
+                    for e in crate::localtts::ENGINES {
+                        if let Ok(v) = crate::localtts::outdated(e.id) {
+                            if !v.is_empty() { found += 1; tts.push((e.id.to_string(), v)); }
+                        }
+                    }
+                    found += crate::tinyasr::installed().iter().filter(|p| crate::tinyasr::outdated(p)).count();
+                    if crate::parakeet::outdated() { found += 1; }
+                    let mut g = st().lock().unwrap();
+                    g.ollama_updates = ollama;
+                    g.tts_updates = tts;
+                    g.upd_msg = if found == 0 { t("models.all_fresh").to_string() } else { tf("models.found_updates", &[&found]) };
+                    g.upd_busy = false;
+                    ctx.request_repaint();
+                });
+            }
+            if busy { ui.spinner(); }
+            let msg = st().lock().unwrap().upd_msg.clone();
+            if !msg.is_empty() { ui.label(RichText::new(msg).font(ui_font(12.0)).color(p.text2)); }
+        });
     }
 
     fn models_ollama(&mut self, ui: &mut egui::Ui, p: &Pal, s: &mut Settings) {
@@ -242,6 +316,9 @@ impl App {
                         let used = used_by(s, &m.name);
                         let line = if used.is_empty() { meta } else { format!("{meta} · {}", tf("models.used_by", &[&used.join(", ")])) };
                         ui.label(RichText::new(line).font(ui_font(11.0)).color(p.text2));
+                        if st().lock().unwrap().ollama_updates.contains(&m.name) {
+                            ui.label(RichText::new(t("models.has_update")).font(ui_font(11.0)).color(p.ok));
+                        }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let confirm = st().lock().unwrap().confirm.clone();

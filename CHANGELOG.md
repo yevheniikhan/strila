@@ -5,6 +5,35 @@ All notable changes to STRILA are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Working mode**: one choice under the logo fills every stage of every mode: Online · quality, Online · cheaper,
+  Offline · GPU, Offline · CPU. Offline uses TinyASR or Whisper for live text, Parakeet or TinyASR for files,
+  TranslateGemma for translation, Gemma or Qwen for summaries and the OmniVoice or Piper voice. Hand-made changes are
+  marked with an asterisk, missing local models are listed with an Install button, and voice translation and
+  Conversation say plainly that they need the internet.
+- **Text translation through DeepL or a language model** (Gemini, a local Ollama model or OpenRouter). DeepL Free
+  (keys ending in `:fx`) and Pro are told apart by the key; the key check shows the characters used this month.
+- **Live captions with translation**: the Captions page now has recognition (Gemini, TinyASR, Whisper), spoken
+  language, translation (provider, model, target language) and output in one place; the translated line goes to the
+  screen, the transcript, the files and MQTT, with the original above it if you like.
+- **Meeting**: its own page with live text while recording; after stopping, the summary and the proofreading are
+  separate switches, and a local model works without a Gemini key.
+- **Models**: one button checks updates of all installed models (Ollama tags against the registry, Whisper, TinyASR,
+  Parakeet, local voice packages); local voices can be updated and deleted; DeepL key card.
+- **App page** with updates, **Reset settings** (keys, recordings, models, interface language and the output folder
+  stay) and the log.
+
+### Changed
+- The menu has three groups: Do (Live, Captions, Meeting, Conversation, Speak text, Translate a file, Overviews,
+  Browser), Library (Recordings, Glossaries, Scenarios, Hints) and Settings. Settings open in the centre with a back
+  link and a breadcrumb, so exactly one menu item is highlighted; Esc goes back.
+- Captions and Meeting moved out of the Transcription page, which is now Translate a file; model management moved to
+  Models and updates to App. The same recognition choices and labels are used everywhere.
+
+### Fixed
+- Installing a local voice (Piper, OmniVoice) on Windows no longer fails on a broken Python link in the global uv
+  store: STRILA keeps its own Python in its data folder and repairs it if it is damaged.
+
 ## [0.9.4-beta] - 2026-12-31
 
 ### Added

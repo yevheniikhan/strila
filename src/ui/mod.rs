@@ -12,6 +12,7 @@ mod winshape;
 mod models_page;
 mod overview_page;
 mod browser_page;
+mod pipeline;
 mod shell;
 mod speak_page;
 mod speak_widget;
@@ -78,16 +79,17 @@ pub(crate) fn lang_combo_opt(ui: &mut egui::Ui, id: &str, value: &mut String, ex
 const TRANSCRIPT_TAIL: usize = 300;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Page { Connection, Audio, Subtitles, Session, Dialogue, Transcribe, Duplex, Speak, Log, Scenarios, Glossaries, Hints, Models, Overview, Browser }
+enum Page { Connection, Audio, Subtitles, Session, Dialogue, Transcribe, Duplex, Speak, Log, Scenarios, Glossaries, Hints, Models, Overview, Browser, Captions, Meeting, Program }
 
 impl Page {
-    fn all() -> [(Page, Icon, &'static str); 15] {
+    fn all() -> [(Page, Icon, &'static str); 18] {
         [(Page::Connection, Icon::Key, "nav.connection"), (Page::Audio, Icon::Mic, "nav.audio"),
          (Page::Subtitles, Icon::Subtitles, "nav.subtitles"), (Page::Session, Icon::Clock, "nav.sessions"),
          (Page::Dialogue, Icon::Document, "nav.dialogue"), (Page::Transcribe, Icon::Tone, "nav.transcribe"),
          (Page::Duplex, Icon::Duplex, "nav.duplex"), (Page::Speak, Icon::Keyboard, "nav.speak"), (Page::Log, Icon::List, "nav.log"),
          (Page::Scenarios, Icon::Flow, "nav.scenarios"), (Page::Glossaries, Icon::Book, "nav.glossaries"),
-         (Page::Hints, Icon::Search, "nav.hints"), (Page::Models, Icon::Plug, "nav.models"), (Page::Overview, Icon::Wave, "nav.overview"), (Page::Browser, Icon::External, "nav.browser")]
+         (Page::Hints, Icon::Search, "nav.hints"), (Page::Models, Icon::Plug, "nav.models"), (Page::Overview, Icon::Wave, "nav.overview"), (Page::Browser, Icon::External, "nav.browser"),
+         (Page::Captions, Icon::Subtitles, "nav.captions"), (Page::Meeting, Icon::Mic, "nav.meeting"), (Page::Program, Icon::Gear, "nav.program")]
     }
 }
 
@@ -224,7 +226,7 @@ impl App {
             let pg = match p.as_str() {
                 "connection" => Some(Page::Connection), "audio" => Some(Page::Audio), "subtitles" => Some(Page::Subtitles),
                 "session" => Some(Page::Session), "dialogue" => Some(Page::Dialogue), "transcribe" => Some(Page::Transcribe), "scenarios" => Some(Page::Scenarios), "glossaries" => Some(Page::Glossaries), "hints" => Some(Page::Hints), "models" => Some(Page::Models), "overview" => Some(Page::Overview), "browser" => Some(Page::Browser), "duplex" => Some(Page::Duplex), "speak" => Some(Page::Speak),
-                "log" => Some(Page::Log), _ => None,
+                "log" => Some(Page::Log), "captions" => Some(Page::Captions), "meeting" => Some(Page::Meeting), "program" => Some(Page::Program), _ => None,
             };
             self.insp = None;
             self.go(pg);
@@ -322,8 +324,8 @@ impl App {
                       "Мешканці зможуть коментувати кожен варіант онлайн.")];
         for (i, (en, uk)) in pairs.iter().enumerate() {
             let time = format!("10:02:{:02}", 14 + i * 7);
-            l.lines[0].push_back(state::Line { time: time.clone(), lang: "en".into(), text: en.to_string(), reverse: false, event: false });
-            l.lines[1].push_back(state::Line { time, lang: "uk".into(), text: uk.to_string(), reverse: false, event: false });
+            l.lines[0].push_back(state::Line { time: time.clone(), lang: "en".into(), text: en.to_string(), reverse: false, event: false, mt: false });
+            l.lines[1].push_back(state::Line { time, lang: "uk".into(), text: uk.to_string(), reverse: false, event: false, mt: false });
             l.ov_lines[0].push_back(en.to_string());
             l.ov_lines[1].push_back(uk.to_string());
         }
@@ -574,10 +576,31 @@ impl App {
                     paint_icon(ui.painter(), Rect::from_center_size(Pos2::new(br.right() - 15.0, br.center().y), Vec2::splat(12.0)), Icon::Swap, p.text3);
                     if bresp.on_hover_text(format!("{} · F8", t("aud.reverse"))).clicked() { self.sh.toggle_direction(); }
                 }
-            } else {
-                let lang = s.source_lang.to_uppercase();
-                ui.label(RichText::new(if shown_mode == "captions" { tf("mode.lang_of", &[&lang]) } else { t("mode.no_translation").to_string() })
-                    .font(ui_font(12.5)).color(p.text3));
+            }
+            // ---------- рушії: режим роботи (онлайн чи офлайн) і розпізнавання/переклад вибраного режиму
+            {
+                // у перекладі голосом рушій один (Gemini Live), тож показуємо лише режим; у вузькому вікні лише крапку
+                let label = if compact { String::new() } else if matches!(shown_mode.as_str(), "captions" | "meeting") {
+                    Self::engine_chip_label(&s, &shown_mode)
+                } else {
+                    pipeline::mode_label(&s.work_mode).to_string()
+                };
+                let lw = if label.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(label.clone(), ui_font(12.5), Color32::WHITE).size().x.min(220.0) };
+                let (br, bresp) = ui.allocate_exact_size(Vec2::new(lw + 34.0, 30.0), Sense::click());
+                ui.painter().rect(br, R, if bresp.hovered() { p.hover } else { p.raised }, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
+                let dot = if crate::presets::is_offline(&s) { p.ok } else { p.accent };
+                ui.painter().circle_filled(Pos2::new(br.left() + 11.0, br.center().y), 3.5, dot);
+                let mut job_l = egui::text::LayoutJob::simple_singleline(label, ui_font(12.5), p.text2);
+                job_l.wrap = egui::text::TextWrapping::truncate_at_width(lw + 2.0);
+                let g = ui.painter().layout_job(job_l);
+                ui.painter().galley(Pos2::new(br.left() + 21.0, br.center().y - g.size().y / 2.0), g, p.text2);
+                let id = ui.make_persistent_id("engine-menu");
+                let bresp = bresp.on_hover_text(t("pl.chip_tip"));
+                if bresp.clicked() && job.is_empty() { ui.memory_mut(|m| m.toggle_popup(id)); }
+                let mode = shown_mode.clone();
+                egui::popup_below_widget(ui, id, &bresp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+                    self.engine_menu(ui, p, &mode);
+                });
             }
             ui.add_space(2.0);
             // ---------- головна кнопка: «Почати» або «Стоп» з часом
@@ -712,6 +735,15 @@ impl App {
                     .on_hover_text(format!("{APP_VERSION} · build {}", build_id()));
                 ui.add_space(4.0);
                 vsep(ui, p, 14.0);
+                // режим роботи завжди видно: онлайн чи на цьому комп'ютері
+                {
+                    let wm = self.sh.settings.lock().unwrap().work_mode.clone();
+                    let r = ui.add(egui::Label::new(RichText::new(pipeline::mode_label(&wm)).font(ui_font(11.5)).color(p.text2)).sense(Sense::click()))
+                        .on_hover_text(t("pl.chip_tip"));
+                    if r.clicked() { self.insp = Some(Page::Models); }
+                    ui.add_space(4.0);
+                    vsep(ui, p, 14.0);
+                }
                 ui.add_space(4.0);
                 let item = |ui: &mut egui::Ui, label: &str, value: String| {
                     ui.label(RichText::new(value).font(mono(11.5)).color(p.text2));
@@ -873,17 +905,23 @@ impl App {
 
     // ================================================================ інспектор
     fn inspector(&mut self, ui: &mut egui::Ui, p: &Pal, page: Page) {
-        let title = Page::all().iter().find(|(pg, _, _)| *pg == page).map(|(_, _, k)| t(k)).unwrap_or("");
+        let title = shell::page_title(page);
+        let title = if title.is_empty() { Page::all().iter().find(|(pg, _, _)| *pg == page).map(|(_, _, k)| t(k)).unwrap_or("") } else { title };
         let head = Rect::from_min_size(ui.max_rect().min, Vec2::new(ui.max_rect().width(), 44.0));
         ui.painter().line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0_f32, p.divider));
         ui.scope_builder(egui::UiBuilder::new().max_rect(head.shrink2(Vec2::new(16.0, 0.0))), |ui| {
             ui.horizontal_centered(|ui| {
+                // назад до робочої сторінки, з якої прийшли (також Esc)
+                let back = match self.main_page { Some(pg) => shell::page_title(pg), None => t("nav.live") };
+                if icon_button(ui, p, Icon::Back, 26.0, false, &format!("{} · Esc", tf("insp.back", &[&back]))).clicked() { self.insp = None; }
+                let r = ui.add(egui::Label::new(RichText::new(back).font(semibold(13.0)).color(p.text2)).sense(Sense::click()));
+                if r.clicked() { self.insp = None; }
+                ui.add_space(8.0);
+                ui.label(RichText::new("·").font(ui_font(13.0)).color(p.text3));
+                ui.add_space(8.0);
                 ui.label(RichText::new(t("nav.group_settings")).font(semibold(13.0)).color(p.text3));
                 ui.label(RichText::new("›").font(ui_font(13.0)).color(p.text3));
                 ui.label(RichText::new(title).font(semibold(13.0)).color(p.text));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if icon_button(ui, p, Icon::Close, 26.0, false, t("insp.close")).clicked() { self.insp = None; }
-                });
             });
         });
         let body = Rect::from_min_max(Pos2::new(head.left(), head.bottom() + 1.0), ui.max_rect().max);
@@ -913,6 +951,9 @@ impl App {
                         Page::Models => self.page_models(ui, p),
                         Page::Overview => self.page_overview(ui, p),
                         Page::Browser => self.page_browser(ui, p),
+                        Page::Captions => self.page_captions(ui, p),
+                        Page::Meeting => self.page_meeting(ui, p),
+                        Page::Program => self.page_program(ui, p),
                     }
                     if detail_footer(ui, p) {
                         let mut g = self.sh.settings.lock().unwrap();
@@ -2013,7 +2054,11 @@ impl eframe::App for App {
             });
         // налаштування висуваються праворуч, а у вузькому вікні займають центр (з кнопкою «закрити»)
         let drawer = self.insp.filter(|pg| !shell::is_main(*pg));
-        let drawer_fits = ctx.screen_rect().width() - 232.0 - 560.0 >= 560.0;
+        // налаштування завжди займають центр: одне місце на екрані й одне виділення в меню
+        let drawer_fits = false;
+        if drawer.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !self.palette.open {
+            self.insp = None;
+        }
         if let Some(page) = drawer.filter(|_| drawer_fits) {
             egui::SidePanel::right("inspector").default_width(440.0).width_range(380.0..=600.0).resizable(true).show_separator_line(false)
                 .frame(egui::Frame::new().fill(clear).outer_margin(Margin { left: 0, right: 8, top: 0, bottom: 0 }))
@@ -2264,7 +2309,7 @@ fn demo_live(sh: Arc<Shared>) {
         for (i, (en, uk)) in SCRIPT[..2].iter().enumerate() {
             let time = format!("10:02:{:02}", 14 + i * 6);
             for (j, (lang, text)) in [("en", en), ("uk", uk)].into_iter().enumerate() {
-                l.lines[j].push_back(state::Line { time: time.clone(), lang: lang.into(), text: text.to_string(), reverse: false, event: false });
+                l.lines[j].push_back(state::Line { time: time.clone(), lang: lang.into(), text: text.to_string(), reverse: false, event: false, mt: false });
                 l.ov_lines[j].push_back(text.to_string());
             }
         }
@@ -2305,7 +2350,7 @@ fn demo_live(sh: Arc<Shared>) {
                 let secs = 14 + (start.elapsed().as_secs() as usize);
                 let time = format!("10:{:02}:{:02}", 2 + secs / 60, secs % 60);
                 for (i, (lang, text)) in [("en", en), ("uk", uk)].into_iter().enumerate() {
-                    l.lines[i].push_back(state::Line { time: time.clone(), lang: lang.into(), text: text.to_string(), reverse: false, event: false });
+                    l.lines[i].push_back(state::Line { time: time.clone(), lang: lang.into(), text: text.to_string(), reverse: false, event: false, mt: false });
                     l.final_line(i, text.to_string(), lang);
                 }
                 l.partial = [String::new(), String::new()];

@@ -130,7 +130,29 @@ pub fn download(progress: &dyn Fn(u64, u64), cancel: &AtomicBool) -> Result<Path
         std::fs::rename(&part, &dst).map_err(|e| e.to_string())?;
         base += size;
     }
+    let _ = std::fs::write(dir.join(".files"), files_stamp());
     Ok(dir)
+}
+
+/// Відбиток переліку файлів варіанта (назви й sha256): змінюється, коли STRILA переходить на нову версію моделі.
+fn files_stamp() -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for (f, size, sha) in current().files {
+        h.update(format!("{f}:{size}:{sha};").as_bytes());
+    }
+    h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Встановлена модель не збігається з тією, на яку розраховує ця версія STRILA.
+pub fn outdated() -> bool {
+    installed() && std::fs::read_to_string(model_dir().join(".files")).map(|r| r.trim() != files_stamp()).unwrap_or(false)
+}
+
+/// Видаляє й завантажує модель заново.
+pub fn update(progress: &dyn Fn(u64, u64), cancel: &AtomicBool) -> Result<PathBuf, String> {
+    delete()?;
+    download(progress, cancel)
 }
 
 /// Межі шматків: (початок, кінець) у відліках 16 кГц.

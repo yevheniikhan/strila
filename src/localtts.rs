@@ -167,6 +167,75 @@ fn run_logged(mut cmd: std::process::Command, log: &dyn Fn(String), cancel: &Ato
     }
 }
 
+/// Команда uv, відокремлена від глобальних налаштувань і сховища Python користувача:
+/// свій каталог Python у даних STRILA, без чужих uv.toml, без ярликів у ~/.local/bin і реєстрі Windows.
+/// Так зламані записи в `%APPDATA%\\uv\\python` не заважають установленню.
+fn uv_cmd(uv: &std::path::Path) -> std::process::Command {
+    let mut c = command(uv);
+    c.env("UV_PYTHON_INSTALL_DIR", python_store())
+        .env("UV_PYTHON_PREFERENCE", "only-managed")
+        .env("UV_PYTHON_INSTALL_BIN", "0")
+        .env("UV_PYTHON_INSTALL_REGISTRY", "0")
+        .env("UV_NO_CONFIG", "1");
+    c
+}
+
+fn python_store() -> PathBuf {
+    root().join("python")
+}
+
+/// Справжній python.exe версії 3.12 у власному сховищі (не ярлик «cpython-3.12-…» без номера патча,
+/// бо саме такі ярлики на деяких Windows не відкриваються).
+fn store_python(store: &std::path::Path) -> Option<PathBuf> {
+    let mut best: Option<(u32, PathBuf)> = None;
+    for e in std::fs::read_dir(store).ok()?.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let Some(rest) = name.strip_prefix("cpython-3.12.") else { continue };
+        let Some(patch) = rest.split(['-', '+']).next().and_then(|p| p.parse::<u32>().ok()) else { continue };
+        let exe = if cfg!(windows) { e.path().join("python.exe") } else { e.path().join("bin").join("python3") };
+        if exe.is_file() && best.as_ref().is_none_or(|(p, _)| patch > *p) {
+            best = Some((patch, exe));
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+fn python_works(py: &std::path::Path) -> bool {
+    let mut c = command(py);
+    c.args(["-c", "import sys"]).stdout(Stdio::null()).stderr(Stdio::null());
+    c.status().map(|s| s.success()).unwrap_or(false)
+}
+
+/// Python 3.12 у власному сховищі; якщо сховище пошкоджене, стирає його й ставить заново.
+fn ensure_python(uv: &std::path::Path, log: &dyn Fn(String), cancel: &AtomicBool) -> Result<PathBuf, String> {
+    let store = python_store();
+    if let Some(p) = store_python(&store).filter(|p| python_works(p)) {
+        return Ok(p);
+    }
+    let mut last = String::new();
+    for attempt in 0..2 {
+        if attempt == 1 {
+            log(crate::i18n::t("ltts.repair_python").into());
+            let _ = std::fs::remove_dir_all(&store);
+        }
+        let mut c = uv_cmd(uv);
+        c.args(["python", "install", "3.12"]);
+        match run_logged(c, log, cancel) {
+            Ok(()) => {
+                if let Some(p) = store_python(&store).filter(|p| python_works(p)) {
+                    return Ok(p);
+                }
+                last = "Python 3.12 not found after install".into();
+            }
+            Err(e) => {
+                if cancel.load(Ordering::Relaxed) { return Err(e); }
+                last = e;
+            }
+        }
+    }
+    Err(last)
+}
+
 /// Встановлення рушія: uv, Python 3.12, PyTorch (під відеокарту, якщо є) і пакети моделі.
 /// Сама модель завантажується під час першого запуску сервера.
 pub fn install(id: &str, log: &dyn Fn(String), cancel: &AtomicBool) -> Result<(), String> {
@@ -176,11 +245,19 @@ pub fn install(id: &str, log: &dyn Fn(String), cancel: &AtomicBool) -> Result<()
     std::fs::create_dir_all(root().join(e.id)).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(marker(e.id));
     log(crate::i18n::t("ltts.step_python").into());
-    let mut c = command(&uv);
-    c.args(["venv", "--allow-existing", "--python", "3.12"]).arg(&env);
-    run_logged(c, log, cancel)?;
+    let base = ensure_python(&uv, log, cancel)?;
+    // середовище, створене старою версією з глобального сховища uv, може посилатися на зламаний Python
+    if env.exists() && !python_works(&python(e.id)) {
+        let _ = std::fs::remove_dir_all(&env);
+    }
+    if !env.exists() {
+        // звичайний venv із конкретного Python: у pyvenv.cfg не потрапляє ярлик на «3.12»
+        let mut c = command(&base);
+        c.args(["-m", "venv", "--without-pip"]).arg(&env);
+        run_logged(c, log, cancel)?;
+    }
     log(crate::i18n::t("ltts.step_packages").into());
-    let mut c = command(&uv);
+    let mut c = uv_cmd(&uv);
     c.args(["pip", "install", "--python"]).arg(python(e.id));
     if e.torch {
         // PyTorch під наявну відеокарту (CUDA) або звичайний для процесора й Mac
@@ -191,6 +268,68 @@ pub fn install(id: &str, log: &dyn Fn(String), cancel: &AtomicBool) -> Result<()
     std::fs::write(root().join("tts_server.py"), SERVER_PY).map_err(|e| e.to_string())?;
     std::fs::write(marker(e.id), "ok").map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// Пакети рушія, для яких є новіші версії (порожньо: усе свіже).
+pub fn outdated(id: &str) -> Result<Vec<String>, String> {
+    let e = engine(id);
+    if !installed(id) {
+        return Ok(vec![]);
+    }
+    let uv = uv_exe();
+    if !uv.is_file() {
+        return Err("uv not found".into());
+    }
+    let mut c = uv_cmd(&uv);
+    c.args(["pip", "list", "--outdated", "--format", "json", "--python"]).arg(python(id));
+    c.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let out = c.output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("uv error").to_string());
+    }
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    let mine: Vec<String> = e.packages.iter().map(|p| p.to_lowercase()).chain(["torch".to_string()]).collect();
+    Ok(v.as_array().map(|a| a.iter().filter_map(|x| {
+        let n = x["name"].as_str()?.to_lowercase();
+        mine.contains(&n).then(|| format!("{n} {} → {}", x["version"].as_str().unwrap_or(""), x["latest_version"].as_str().unwrap_or("")))
+    }).collect()).unwrap_or_default())
+}
+
+/// Оновлює пакети рушія до новіших версій.
+pub fn upgrade(id: &str, log: &dyn Fn(String), cancel: &AtomicBool) -> Result<(), String> {
+    let e = engine(id);
+    let uv = ensure_uv(log)?;
+    let mut c = uv_cmd(&uv);
+    c.args(["pip", "install", "--upgrade", "--python"]).arg(python(e.id));
+    if e.torch { c.args(["--torch-backend", "auto", "torch", "torchaudio"]); }
+    c.args(e.packages);
+    run_logged(c, log, cancel)?;
+    if running().as_deref() == Some(id) {
+        stop();
+        start(id)?;
+    }
+    Ok(())
+}
+
+/// Видаляє середовище рушія; власні голоси (теки voices) лишаються.
+pub fn uninstall(id: &str) -> Result<u64, String> {
+    if running().as_deref() == Some(id) {
+        stop();
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let env = env_dir(id);
+    let size = dir_size(&env);
+    let _ = std::fs::remove_file(marker(id));
+    std::fs::remove_dir_all(&env).map_err(|e| e.to_string())?;
+    Ok(size)
+}
+
+fn dir_size(p: &std::path::Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(p) else { return 0 };
+    rd.flatten().map(|e| match e.file_type() {
+        Ok(t) if t.is_dir() => dir_size(&e.path()),
+        _ => e.metadata().map(|m| m.len()).unwrap_or(0),
+    }).sum()
 }
 
 static SERVER: Mutex<Option<(String, Child)>> = Mutex::new(None);

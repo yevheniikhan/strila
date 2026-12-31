@@ -24,6 +24,8 @@ pub struct Line {
     pub text: String,
     pub reverse: bool,
     pub event: bool,
+    /// машинний переклад рядка (живі субтитри)
+    pub mt: bool,
 }
 
 pub struct Live {
@@ -56,6 +58,9 @@ pub struct Live {
     pub meeting_live: bool,
     /// іде режим «лише субтитри»
     pub captions: bool,
+    /// субтитри перекладаються: на екран іде переклад (і оригінал, якщо `cap_original`)
+    pub cap_mt: bool,
+    pub cap_original: bool,
 }
 
 impl Live {
@@ -102,6 +107,8 @@ impl Default for Live {
             running_rev: false,
             partial_rev: [false, false],
             meeting_view: false,
+            cap_mt: false,
+            cap_original: true,
             meeting_live: false,
             captions: false,
         }
@@ -124,7 +131,7 @@ impl Live {
     }
     pub fn add_event_line(&mut self, text: String, reverse: bool) {
         for i in 0..2 {
-            self.lines[i].push_back(Line { time: String::new(), lang: String::new(), text: text.clone(), reverse, event: true });
+            self.lines[i].push_back(Line { time: String::new(), lang: String::new(), text: text.clone(), reverse, event: true, mt: false });
         }
     }
     pub fn clear_text(&mut self) {
@@ -256,6 +263,11 @@ impl Shared {
         }
         self.save_settings();
         let base = self.settings.lock().unwrap().clone();
+        // голосовий переклад працює лише через Gemini Live: в офлайн-режимі не намагаємося під'єднатися
+        if crate::presets::is_offline(&base) {
+            self.status(t("pl.live_online_only_off").into(), Level::Warn);
+            return;
+        }
         if base.parallel_reverse {
             return self.start_parallel(base);
         }
@@ -457,6 +469,7 @@ impl Shared {
                     live.ov_partial = [String::new(), String::new()];
                     live.meeting_live = false;
                     live.captions = false;
+                    live.cap_mt = false;
                 }
                 match res {
                     Ok(folder) => sh.status(tf("cap.saved", &[&folder.display(), &fmt_dur(dur), &format!("{cost:.3}")]), Level::Ok),
@@ -495,11 +508,27 @@ impl Shared {
             live.captions = true;
             live.add_event_line(format!("{} · {}", t("tog.captions"), chrono::Local::now().format("%H:%M")), false);
         }
+        // переклад субтитрів: окремий потік, щоб повільна модель не гальмувала розпізнавання
+        let live_mt = if s.cap_translate {
+            let m = self.mt(&s, true);
+            match m.ready() {
+                Ok(()) => Some(Arc::new(self.start_caption_mt(m, files.clone(), mqtt.clone(), &s))),
+                Err(e) => { self.status(tf("mt.off_reason", &[&e]), Level::Warn); None }
+            }
+        } else { None };
+        {
+            let mut live = self.live.lock().unwrap();
+            live.cap_mt = live_mt.is_some();
+            live.cap_original = s.cap_show_original;
+        }
         let weak = Arc::downgrade(self);
         let files2 = files.clone();
         let cap_lang = if s.cap_lang == "auto" { String::new() } else { s.cap_lang.clone() };
         let mqtt_partials = s.mqtt_partials;
         let on: crate::livetx::OnEvent = Arc::new(move |ev| {
+            if let Some(m) = &live_mt {
+                if ev.kind == crate::livetx::Kind::Final { m.push(ev.ch, &ev.text, ev.start, ev.end); }
+            }
             {
                 // мова фрази: від розпізнавача, інакше задана мова субтитрів
                 let lang = if ev.lang.is_empty() { cap_lang.clone() } else { crate::gemini::base_lang(&ev.lang) };
@@ -612,6 +641,56 @@ impl Shared {
     }
 
     /// Тривалість поточних субтитрів (с) і їхня вартість (USD, розпізнавання й рецензент).
+    /// Перекладач тексту з налаштувань: постачальник, модель, ключі.
+    pub fn mt(&self, s: &Settings, fast: bool) -> crate::mt::Mt {
+        let model = match s.mt_provider.as_str() {
+            "local" => if s.mt_local_model.is_empty() { s.local_llm_model.clone() } else { s.mt_local_model.clone() },
+            "openrouter" => s.mt_or_model.clone(),
+            _ => s.mt_gemini_model.clone(),
+        };
+        crate::mt::Mt {
+            provider: s.mt_provider.clone(),
+            model,
+            target: s.cap_target.clone(),
+            source: if s.cap_lang == "auto" { String::new() } else { s.cap_lang.clone() },
+            glossary: String::new(),
+            fast,
+            deepl_key: self.secrets.get(crate::secrets::DEEPL_KEY),
+            gemini_key: self.secrets.get(crate::secrets::GEMINI_KEY),
+        }
+    }
+
+    /// Потік перекладу живих субтитрів: переклад іде на екран, у файл і в MQTT.
+    fn start_caption_mt(self: &Arc<Self>, m: crate::mt::Mt, files: Arc<LiveFiles>, mqtt: Arc<crate::mqtt::Hub>, s: &Settings) -> crate::mt::LiveMt {
+        let weak = Arc::downgrade(self);
+        let target = crate::gemini::base_lang(&s.cap_target);
+        let last_err = Mutex::new(String::new());
+        crate::mt::LiveMt::start(m, Arc::new(move |ch, _src, start, end, r| {
+            let Some(sh) = weak.upgrade() else { return };
+            match r {
+                Ok(tr) if !tr.trim().is_empty() => {
+                    let who = format!("{} → {}", if ch == 0 { t("meet.others") } else { t("meet.me") }, target.to_uppercase());
+                    files.append(start, end, &who, &tr);
+                    mqtt.line(true, false, &target, if ch == 0 { "main" } else { "me" }, &tr, crate::transcript::now_unix());
+                    {
+                        let mut live = sh.live.lock().unwrap();
+                        let i = ch.min(1);
+                        let time = chrono::Local::now().format("%H:%M:%S").to_string();
+                        live.lines[i].push_back(Line { time, lang: target.clone(), text: tr.clone(), reverse: false, event: false, mt: true });
+                        live.final_line(i, tr, &target);
+                        live.ov_last_update = Instant::now();
+                    }
+                    sh.repaint_all();
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    let mut g = last_err.lock().unwrap();
+                    if *g != e { *g = e.clone(); sh.status(tf("mt.failed", &[&e]), Level::Warn); }
+                }
+            }
+        }))
+    }
+
     pub fn captions_meter(&self) -> (f64, f64) {
         match *self.cap_started.lock().unwrap() {
             Some((t, c)) => (t.elapsed().as_secs_f64(), crate::costs::total() - c),
@@ -639,16 +718,17 @@ impl Shared {
             match ev.kind {
                 crate::livetx::Kind::Partial => {
                     live.partial[i] = ev.text.clone();
-                    live.ov_partial[i] = ev.text;
+                    // під час перекладу на екрані лише готові рядки: незавершений оригінал заважав би читати переклад
+                    if !live.cap_mt || live.cap_original { live.ov_partial[i] = ev.text; }
                 }
                 crate::livetx::Kind::Final => {
                     live.partial[i].clear();
                     live.ov_partial[i].clear();
                     let time = chrono::Local::now().format("%H:%M:%S").to_string();
                     let lang = ev.lang.split('-').next().unwrap_or("").to_string();
-                    live.lines[i].push_back(Line { time, lang: lang.clone(), text: ev.text.clone(), reverse: i == 1, event: false });
+                    live.lines[i].push_back(Line { time, lang: lang.clone(), text: ev.text.clone(), reverse: i == 1, event: false, mt: false });
                     while live.lines[i].len() > 4000 { live.lines[i].pop_front(); }
-                    live.final_line(i, ev.text, &lang);
+                    if !live.cap_mt || live.cap_original { live.final_line(i, ev.text, &lang); }
                 }
             }
             live.ov_last_update = Instant::now();
@@ -847,7 +927,7 @@ pub fn spawn_pump(shared: Arc<Shared>, rx: std::sync::mpsc::Receiver<UiEvent>) {
                         let i = if ch == Ch::Src { 0 } else { 1 };
                         let time = chrono::DateTime::from_timestamp(wall as i64, 0)
                             .map(|d| d.with_timezone(&chrono::Local).format("%H:%M:%S").to_string()).unwrap_or_default();
-                        live.lines[i].push_back(Line { time, lang: lang.clone(), text: text.clone(), reverse, event: false });
+                        live.lines[i].push_back(Line { time, lang: lang.clone(), text: text.clone(), reverse, event: false, mt: false });
                         while live.lines[i].len() > 4000 { live.lines[i].pop_front(); }
                         live.final_line(i, text, &lang);
                         live.ov_last_update = Instant::now();
@@ -905,7 +985,7 @@ pub fn spawn_pump_rev(shared: Arc<Shared>, rx: std::sync::mpsc::Receiver<UiEvent
                         let i = if ch == Ch::Src { 0 } else { 1 };
                         let time = chrono::DateTime::from_timestamp(wall as i64, 0)
                             .map(|d| d.with_timezone(&chrono::Local).format("%H:%M:%S").to_string()).unwrap_or_default();
-                        live.lines[i].push_back(Line { time, lang: lang.clone(), text: text.clone(), reverse: true, event: false });
+                        live.lines[i].push_back(Line { time, lang: lang.clone(), text: text.clone(), reverse: true, event: false, mt: false });
                         while live.lines[i].len() > 4000 { live.lines[i].pop_front(); }
                         live.final_line(i, text, &lang);
                         live.ov_last_update = Instant::now();

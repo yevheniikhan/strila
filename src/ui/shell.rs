@@ -4,29 +4,41 @@ use super::{App, Page};
 use crate::i18n::{self, set_lang, t, tf};
 use egui::{Color32, Margin, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
-/// Сторінки, що відкриваються в центрі замість транскрипту; решта (налаштування) висувається праворуч.
-pub(super) const MAIN_PAGES: [(Page, Icon, &str); 9] = [
+/// Робочі режими: що я зараз роблю. «Наживо» (переклад голосом) стоїть першим окремим пунктом.
+pub(super) const MAIN_PAGES: [(Page, Icon, &str); 7] = [
+    (Page::Captions, Icon::Subtitles, "nav.captions"),
+    (Page::Meeting, Icon::Mic, "nav.meeting"),
+    (Page::Duplex, Icon::Duplex, "nav.duplex"),
+    (Page::Speak, Icon::Keyboard, "nav.speak"),
     (Page::Transcribe, Icon::Tone, "nav.transcribe"),
     (Page::Overview, Icon::Wave, "nav.overview"),
     (Page::Browser, Icon::External, "nav.browser"),
-    (Page::Scenarios, Icon::Flow, "nav.scenarios"),
-    (Page::Glossaries, Icon::Book, "nav.glossaries"),
-    (Page::Hints, Icon::Search, "nav.hints"),
-    (Page::Duplex, Icon::Duplex, "nav.duplex"),
-    (Page::Speak, Icon::Keyboard, "nav.speak"),
-    (Page::Dialogue, Icon::Document, "nav.dialogue"),
 ];
+/// Бібліотека: те, що вийшло, і те, що готуєш заздалегідь.
+pub(super) const LIBRARY_PAGES: [(Page, Icon, &str); 4] = [
+    (Page::Dialogue, Icon::Document, "nav.dialogue"),
+    (Page::Glossaries, Icon::Book, "nav.glossaries"),
+    (Page::Scenarios, Icon::Flow, "nav.scenarios"),
+    (Page::Hints, Icon::Search, "nav.hints"),
+];
+/// Налаштування за об'єктом, а не за режимом.
 pub(super) const SETTINGS_PAGES: [(Page, Icon, &str); 6] = [
-    (Page::Connection, Icon::Key, "nav.connection"),
     (Page::Models, Icon::Plug, "nav.models"),
+    (Page::Connection, Icon::Key, "nav.connection"),
     (Page::Audio, Icon::Mic, "nav.audio"),
     (Page::Subtitles, Icon::Subtitles, "nav.subtitles"),
     (Page::Session, Icon::Clock, "nav.sessions"),
-    (Page::Log, Icon::List, "nav.log"),
+    (Page::Program, Icon::Gear, "nav.program"),
 ];
 
 pub(super) fn is_main(page: Page) -> bool {
-    MAIN_PAGES.iter().any(|(p, _, _)| *p == page)
+    MAIN_PAGES.iter().chain(LIBRARY_PAGES.iter()).any(|(p, _, _)| *p == page)
+}
+
+/// Назва будь-якої сторінки меню.
+pub(super) fn page_title(page: Page) -> &'static str {
+    MAIN_PAGES.iter().chain(LIBRARY_PAGES.iter()).chain(SETTINGS_PAGES.iter())
+        .find(|(pg, _, _)| *pg == page).map(|(_, _, k)| t(k)).unwrap_or("")
 }
 
 /// Стан вікна пошуку команд.
@@ -56,8 +68,8 @@ const SECTIONS: &[(Page, &str, &str)] = &[
     (Page::Subtitles, "sub-mqtt", "mq.title"), (Page::Subtitles, "sub-mqtt2", "mq.title2"),
     (Page::Session, "ses-long", "ses.long"), (Page::Session, "ses-timer", "tmr.title"), (Page::Session, "ses-price", "ses.prices"),
     (Page::Transcribe, "trn-src", "trn.h_source"), (Page::Transcribe, "trn-asr", "trn.h_asr"), (Page::Transcribe, "trn-dub", "trn.h_dub"),
-    (Page::Transcribe, "trn-gloss", "trn.h_glossary"), (Page::Transcribe, "trn-meet", "meet.h"), (Page::Transcribe, "trn-cap", "cap.h"),
-    (Page::Transcribe, "trn-whisper", "whisper.h"), (Page::Transcribe, "vt-models", "cat.h"), (Page::Transcribe, "trn-maint", "upd.h"),
+    (Page::Transcribe, "trn-gloss", "trn.h_glossary"),
+    (Page::Models, "trn-whisper", "whisper.h"), (Page::Transcribe, "vt-models", "cat.h"), (Page::Program, "trn-maint", "upd.h"),
     (Page::Speak, "spk-opts", "spk.opts"),
 ];
 
@@ -65,9 +77,11 @@ impl App {
     /// Перехід до сторінки: робочі відкриваються в центрі, налаштування висуваються праворуч.
     pub(super) fn go(&mut self, page: Option<Page>) {
         match page {
-            None => { self.main_page = None; }
-            Some(pg) if is_main(pg) => { self.main_page = Some(pg); }
-            Some(pg) => { self.insp = if self.insp == Some(pg) { None } else { Some(pg) }; }
+            // робочий пункт закриває налаштування, щоб на екрані було одне місце, а не два
+            None => { self.main_page = None; self.insp = None; }
+            Some(pg) if is_main(pg) => { self.main_page = Some(pg); self.insp = None; }
+            // налаштування відкриваються в центрі замість робочої сторінки; повторний клік нічого не закриває
+            Some(pg) => { self.insp = Some(pg); }
         }
     }
 
@@ -96,7 +110,31 @@ impl App {
             ui.label(RichText::new(crate::config::APP_NAME).font(strong(13.5)).color(p.text)).on_hover_text(crate::config::APP_FULL_NAME);
             ui.label(RichText::new(crate::config::version_label()).font(ui_font(11.5)).color(p.text3));
         });
-        ui.add_space(14.0);
+        ui.add_space(10.0);
+        // режим роботи: одна кнопка під логотипом, меню з чотирма варіантами
+        {
+            let wm = s.work_mode.clone();
+            let deepl = !self.sh.secrets.get(crate::secrets::DEEPL_KEY).trim().is_empty();
+            let custom = !crate::presets::matches(&s, &wm, deepl);
+            let label = format!("{}{}", super::pipeline::mode_label(&wm), if custom { " *" } else { "" });
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
+            let painter = ui.painter();
+            painter.rect(rect, R, if resp.hovered() { p.hover } else { Color32::TRANSPARENT }, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
+            let dot = if crate::presets::is_offline(&s) { p.ok } else { p.accent };
+            painter.circle_filled(Pos2::new(rect.left() + 14.0, rect.center().y), 3.5, dot);
+            painter.text(Pos2::new(rect.left() + 26.0, rect.center().y), egui::Align2::LEFT_CENTER, label, semibold(12.5), p.text);
+            paint_icon(painter, Rect::from_center_size(Pos2::new(rect.right() - 14.0, rect.center().y), Vec2::splat(11.0)), Icon::ChevronDown, p.text3);
+            let id = ui.make_persistent_id("work-mode-menu");
+            let resp = resp.on_hover_text(if running { t("wm.busy") } else { t("pl.chip_tip") });
+            if resp.clicked() && !running { ui.memory_mut(|m| m.toggle_popup(id)); }
+            egui::popup_below_widget(ui, id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+                ui.set_min_width(520.0);
+                let mut st = self.sh.settings.lock().unwrap().clone();
+                self.work_mode_rows(ui, p, &mut st);
+                *self.sh.settings.lock().unwrap() = st;
+            });
+        }
+        ui.add_space(6.0);
         // пошук і команди: рядок як пункт меню, без рамки
         if nav_item(ui, p, Icon::Search, t("nav.search"), "Ctrl K", false).clicked() { self.open_palette(); }
         ui.add_space(6.0);
@@ -125,20 +163,41 @@ impl App {
             }
         }
         ui.add_space(10.0);
-        let live_active = self.main_page.is_none();
-        let live_hint = "";
-        if nav_item(ui, p, Icon::Wave, t("nav.live"), live_hint, live_active).clicked() { self.go(None); }
-        for (pg, icon, key) in MAIN_PAGES {
-            if nav_item(ui, p, icon, t(key), "", self.main_page == Some(pg)).clicked() { self.go(Some(pg)); }
-        }
-        nav_group(ui, p, t("nav.group_settings"));
-        for (pg, icon, key) in SETTINGS_PAGES {
-            if nav_item(ui, p, icon, t(key), "", self.insp == Some(pg)).clicked() { self.go(Some(pg)); }
-        }
-        // низ: картка локального голосу, перемикачі вигляду
+        // пункти меню прокручуються, якщо вікно низьке; низ панелі завжди видно
         let bottom_h = 116.0;
-        let free = ui.available_height() - bottom_h;
+        let list_h = (ui.available_height() - bottom_h).max(80.0);
+        let used = egui::ScrollArea::vertical().id_salt("side-nav").max_height(list_h).auto_shrink([false, true]).show(ui, |ui| {
+            // поки відкриті налаштування, робочі пункти приглушені; виділено лише один пункт меню
+            let in_settings = self.insp.is_some_and(|pg| !is_main(pg));
+            let state = |on: bool| match (on, in_settings) {
+                (true, false) => NavState::On,
+                (_, true) => NavState::Dim,
+                (false, false) => NavState::Off,
+            };
+            let offline = crate::presets::is_offline(&s);
+            let work = std::iter::once((None, Icon::Wave, "nav.live")).chain(MAIN_PAGES.iter().map(|(pg, i, k)| (Some(*pg), *i, *k)));
+            nav_group_on(ui, p, t("nav.group_do"), !in_settings);
+            for (pg, icon, key) in work {
+                let on = self.main_page == pg;
+                // голосовий переклад і розмова працюють лише через Gemini Live
+                let online_only = pg.is_none() || pg == Some(Page::Duplex);
+                let hint = if offline && online_only { t("nav.online_tag") } else { "" };
+                let mut r = nav_item_state(ui, p, icon, t(key), hint, if offline && online_only && !on { NavState::Dim } else { state(on) });
+                if offline && online_only { r = r.on_hover_text(t("pl.live_online_only_off")); }
+                if r.clicked() { self.go(pg); }
+            }
+            nav_group_on(ui, p, t("nav.group_library"), false);
+            for (pg, icon, key) in LIBRARY_PAGES {
+                if nav_item_state(ui, p, icon, t(key), "", state(self.main_page == Some(pg))).clicked() { self.go(Some(pg)); }
+            }
+            nav_group_on(ui, p, t("nav.group_settings"), in_settings);
+            for (pg, icon, key) in SETTINGS_PAGES {
+                if nav_item(ui, p, icon, t(key), "", self.insp == Some(pg)).clicked() { self.go(Some(pg)); }
+            }
+        }).content_size.y.min(list_h);
+        let free = list_h - used;
         if free > 0.0 { ui.add_space(free); }
+        // низ: картка локального голосу, перемикачі вигляду
         {
             let engine = s.local_tts_engine.clone();
             let (state, col) = match crate::localtts::running() {
@@ -156,7 +215,7 @@ impl App {
             job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 30.0);
             let g = painter.layout_job(job);
             painter.galley(Pos2::new(rect.left() + 20.0, rect.bottom() - 13.0 - g.size().y / 2.0), g, p.text3);
-            if resp.on_hover_text(t("nav.local_voice_tip")).clicked() { self.go(Some(Page::Transcribe)); }
+            if resp.on_hover_text(t("nav.local_voice_tip")).clicked() { self.go(Some(Page::Models)); }
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -192,7 +251,7 @@ impl App {
 
     /// Робоча сторінка в центрі: заголовок і вміст по центру обмеженої ширини.
     pub(super) fn main_page_view(&mut self, ui: &mut egui::Ui, p: &Pal, page: Page) {
-        let title = MAIN_PAGES.iter().find(|(pg, _, _)| *pg == page).map(|(_, _, k)| t(k)).unwrap_or("");
+        let title = page_title(page);
         egui::ScrollArea::vertical().id_salt(("main", page as u8)).auto_shrink([false, false]).show(ui, |ui| {
             let w = ui.available_width();
             // полотно сценаріїв і таблиця глосаріїв займають усю ширину
@@ -216,6 +275,8 @@ impl App {
                         Page::Hints => self.page_hints(ui, p),
                         Page::Overview => self.page_overview(ui, p),
                         Page::Browser => self.page_browser(ui, p),
+                        Page::Captions => self.page_captions(ui, p),
+                        Page::Meeting => self.page_meeting(ui, p),
                         _ => {}
                     }
                     if detail_footer(ui, p) {
@@ -255,12 +316,12 @@ impl App {
             ("cmd.k_view", t("theme.dark").to_string(), "", Cmd::Theme),
             ("cmd.k_page", t("nav.live").to_string(), "", Cmd::Live),
         ];
-        for (pg, _, key) in MAIN_PAGES.iter().chain(SETTINGS_PAGES.iter()) {
+        for (pg, _, key) in MAIN_PAGES.iter().chain(LIBRARY_PAGES.iter()).chain(SETTINGS_PAGES.iter()) {
             v.push(("cmd.k_page", t(key).to_string(), "", Cmd::Open(*pg)));
         }
         v.push(("cmd.k_page", t("nav.local_voice").to_string(), "", Cmd::Open(Page::Transcribe)));
         for (pg, id, key) in SECTIONS {
-            let page_name = MAIN_PAGES.iter().chain(SETTINGS_PAGES.iter()).find(|x| x.0 == *pg).map(|x| t(x.2)).unwrap_or("");
+            let page_name = page_title(*pg);
             v.push(("cmd.k_setting", format!("{page_name} › {}", t(key)), "", Cmd::Section(*pg, id)));
         }
         v

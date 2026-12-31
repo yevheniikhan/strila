@@ -88,7 +88,7 @@ pub static SIMPLE_UI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 pub static HIDDEN_SECTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// Розділи для досвідчених: тонке налаштування, що рідко потрібне щодня.
 pub const ADVANCED: &[&str] = &["aud-pass", "aud-rev", "aud-eco", "sub-fx", "sub-src", "sub-win", "sub-panel", "sub-mqtt2",
-    "ses-price", "trn-gloss", "trn-tools", "trn-whisper", "trn-maint", "vt-models", "dx-set"];
+    "ses-price", "trn-gloss", "vt-models", "dx-set"];
 
 /// Радіус кутів кнопок і полів.
 pub const R: f32 = 6.0;
@@ -127,7 +127,7 @@ pub fn strong(size: f32) -> FontId {
 pub enum Icon {
     Play, Stop, Pause, Swap, Speaker, Mute, Subtitles, Panel, Key, Mic, Clock, Document, List, Folder,
     Export, Plus, Close, External, Contrast, Grip, Rotate, Refresh, Plug, Tone, ChevronDown, ChevronRight, MicOff, Duplex,
-    Keyboard, Headphones, Search, Wave, Pill, More, Flow, Book, Import,
+    Keyboard, Headphones, Search, Wave, Pill, More, Flow, Book, Import, Gear, Back,
 }
 
 fn arc(c: Pos2, r: f32, a0: f32, a1: f32, n: usize) -> Vec<Pos2> {
@@ -191,6 +191,18 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, col: Color32)
                 // перекреслення
                 line(p(2.0, 2.0), p(14.0, 14.0));
             }
+        }
+        Icon::Gear => {
+            poly(arc(p(8.0, 8.0), 2.4 * s, 0.0, std::f32::consts::TAU, 20));
+            poly(arc(p(8.0, 8.0), 5.0 * s, 0.0, std::f32::consts::TAU, 28));
+            for k in 0..6 {
+                let a = k as f32 * std::f32::consts::TAU / 6.0;
+                line(p(8.0 + 5.0 * a.cos(), 8.0 + 5.0 * a.sin()), p(8.0 + 6.8 * a.cos(), 8.0 + 6.8 * a.sin()));
+            }
+        }
+        Icon::Back => {
+            line(p(13.0, 8.0), p(3.5, 8.0));
+            poly(vec![p(7.5, 4.0), p(3.5, 8.0), p(7.5, 12.0)]);
         }
         Icon::Clock => {
             poly(arc(p(8.0, 8.0), 6.3 * s, 0.0, std::f32::consts::TAU, 28));
@@ -627,15 +639,40 @@ pub fn paint_logo(painter: &egui::Painter, rect: Rect, fill: Color32) {
 
 /// Рядок бічної панелі: іконка, назва, необов'язкова підказка праворуч (гаряча клавіша або лічильник).
 pub fn nav_item(ui: &mut Ui, p: &Pal, icon: Icon, label: &str, hint: &str, active: bool) -> Response {
+    nav_item_state(ui, p, icon, label, hint, if active { NavState::On } else { NavState::Off })
+}
+
+/// Стан пункту бічної панелі.
+#[derive(Clone, Copy, PartialEq)]
+pub enum NavState {
+    Off,
+    /// відкрита сторінка
+    On,
+    /// робоча сторінка, над якою зараз відкриті налаштування: тонка риска зліва замість фону
+    Behind,
+    /// інші робочі пункти, поки відкриті налаштування: приглушені
+    Dim,
+}
+
+pub fn nav_item_state(ui: &mut Ui, p: &Pal, icon: Icon, label: &str, hint: &str, state: NavState) -> Response {
+    let active = state == NavState::On;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::click());
     let painter = ui.painter();
     let bg = if active { if p.dark { Color32::from_rgb(0x1C, 0x1D, 0x21) } else { Color32::from_rgb(0xE6, 0xE6, 0xE9) } }
              else if resp.hovered() { if p.dark { Color32::from_rgb(0x16, 0x17, 0x1A) } else { Color32::from_rgb(0xEA, 0xEA, 0xEC) } }
              else { Color32::TRANSPARENT };
     painter.rect_filled(rect, R, bg);
-    let fg = if active { p.text } else { p.text2 };
-    paint_icon(painter, Rect::from_center_size(Pos2::new(rect.left() + 15.0, rect.center().y), Vec2::splat(14.0)), icon,
-               if active { p.text } else { p.text3 });
+    if state == NavState::Behind {
+        painter.rect_filled(Rect::from_min_size(Pos2::new(rect.left(), rect.top() + 7.0), Vec2::new(2.0, rect.height() - 14.0)), 1.0, p.text3);
+    }
+    let (fg, ic) = match state {
+        NavState::On => (p.text, p.text),
+        NavState::Off => (p.text2, p.text3),
+        NavState::Behind => (p.text2, p.text3),
+        NavState::Dim => (p.text3, p.text3.gamma_multiply(0.7)),
+    };
+    let fg = if resp.hovered() && state == NavState::Dim { p.text2 } else { fg };
+    paint_icon(painter, Rect::from_center_size(Pos2::new(rect.left() + 15.0, rect.center().y), Vec2::splat(14.0)), icon, ic);
     let font = semibold(13.0);
     let right = if hint.is_empty() { 0.0 } else {
         let g = painter.layout_no_wrap(hint.to_string(), ui_font(11.5), p.text3);
@@ -649,6 +686,15 @@ pub fn nav_item(ui: &mut Ui, p: &Pal, icon: Icon, label: &str, hint: &str, activ
     let g = painter.layout_job(job);
     painter.galley(Pos2::new(rect.left() + 30.0, rect.center().y - g.size().y / 2.0), g, fg);
     resp
+}
+
+/// Підпис групи; `on` підсвічує групу, у якій зараз відкрита сторінка.
+pub fn nav_group_on(ui: &mut Ui, p: &Pal, label: &str, on: bool) {
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        ui.label(RichText::new(label).font(semibold(11.5)).color(if on { p.text } else { p.text3 }));
+    });
 }
 
 /// Підпис групи в бічній панелі.
