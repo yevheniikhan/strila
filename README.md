@@ -93,9 +93,9 @@ lets Claude Desktop, Claude Code and other MCP clients read your saved translati
 
 ## A tour with narration
 
-https://github.com/user-attachments/assets/7d69b947-46cf-4b8e-bfb1-a9417b0034f8
+https://github.com/user-attachments/assets/cb5b7321-b442-4ae8-afe7-1136d11de35f
 
-<sub>The same tour in Ukrainian is in [README.uk.md](README.uk.md); the files are in [docs/media](docs/media).</sub>
+<sub>Narration: Gemini TTS, music: Lyria, both made in Google AI Studio. The same tour in Ukrainian is in [README.uk.md](README.uk.md); the files are in [docs/media](docs/media).</sub>
 
 ## Screenshots
 

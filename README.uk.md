@@ -91,9 +91,9 @@ OpenRouter дає сотні моделей за одним ключем, а Dee
 
 ## Огляд з озвученням
 
-https://github.com/user-attachments/assets/a04fd669-c2bc-4135-ad38-3595a307e499
+https://github.com/user-attachments/assets/01e5b46c-5318-4021-b7e3-333d04bce6ae
 
-<sub>Англійська версія огляду є в [README.md](README.md), файли відео лежать у [docs/media](docs/media).</sub>
+<sub>Озвучення: Gemini TTS, музика: Lyria, обидва створено в Google AI Studio. Англійська версія огляду є в [README.md](README.md), файли відео лежать у [docs/media](docs/media).</sub>
 
 ## Знімки екрана
 
