@@ -12,6 +12,7 @@
 STRILA translates what people say in Zoom, Google Meet, Webex or any other app while they are still talking.
 It shows the original and the translation side by side, puts captions over any window, speaks the translation
 into your headphones or into the call, and turns meetings and videos into transcripts, summaries and dubbed video.
+Run it online for the best quality or a smaller bill, or completely offline on your own computer.
 
 [![Latest release](https://img.shields.io/github/v/release/yevheniikhan/strila?include_prereleases&label=release&color=8b7cff)](https://github.com/yevheniikhan/strila/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/yevheniikhan/strila/total?color=8b7cff)](https://github.com/yevheniikhan/strila/releases)
@@ -25,7 +26,7 @@ into your headphones or into the call, and turns meetings and videos into transc
 [What's new](CHANGELOG.md) ·
 [Українською](README.uk.md)
 
-<a href="#a-70-second-tour"><img src="docs/media/strila-teaser-en.gif" width="860" alt="STRILA translating a meeting live: English on the left, Ukrainian on the right, captions on top of the screen"></a>
+<a href="#a-tour-with-narration"><img src="docs/media/strila-teaser-en.gif" width="860" alt="STRILA translating a meeting live: English on the left, Ukrainian on the right, captions on top of the screen"></a>
 
 </div>
 
@@ -38,14 +39,24 @@ people in the call hear it, and F8 swaps the direction. "Both ways" runs two ses
 translated for you while your own microphone is translated into their language. A Gemini Live connection lasts about
 ten minutes, so STRILA opens the next one in advance and long meetings run without a gap.
 
-**Captions and the pill.** Captions stay on top of every window, with ready styles for a laptop, a projector or a
-green screen in OBS, and can also go out over MQTT to a browser page on another screen. A small pill at the bottom of
-the screen shows what is running, how long and what it costs, and its menu holds the mode, the direction, the voice
-and its volume, so the main window can stay closed.
+**Online or offline, in one choice.** The working mode under the logo sets up every step at once: Online · quality,
+Online · cheaper, Offline · GPU or Offline · CPU. Offline, speech is recognised by TinyASR or Whisper, translated by
+TranslateGemma, edited and summarised by Gemma or Qwen and voiced by OmniVoice or Piper, all on your computer. Steps
+you change by hand are marked, missing models come with an Install button, and voice translation of a call says
+plainly that it needs the internet.
 
-**Meetings without translation.** The Meeting button records a call with the other side and your microphone on
-separate channels, shows the transcript while people speak and writes a summary with decisions and action items
-right after you stop.
+**Captions, with or without translation.** The Captions page puts speech on screen as it is spoken. Recognition runs
+in Google's cloud or locally with TinyASR or Whisper, and each line can be translated by DeepL (Free or Pro), Gemini,
+a local model in Ollama or any OpenRouter model, with the original above it if you like. Captions stay on top of every
+window, with ready styles for a laptop, a projector or a green screen in OBS, and can also go out over MQTT to a
+browser page on another screen. Proofreading by a model is a separate switch.
+
+**The pill.** A small pill at the bottom of the screen shows what is running, how long and what it costs, and its
+menu holds the mode, the direction, the voice and its volume, so the main window can stay closed.
+
+**Meetings.** The Meeting page records a call with the other side and your microphone on separate channels and shows
+the text while people speak. When you stop, it writes a summary with decisions and action items; proofreading the
+transcript is optional, and a local model does both without a Gemini key.
 
 **Video and recordings.** A file or a YouTube link becomes a transcript with speakers and timestamps, a proofread
 text, short and detailed summaries, translated subtitles or a dubbed video. Dubbing keeps the background: the
@@ -68,17 +79,19 @@ script follows rules of natural speech without the usual AI-podcast clichés, an
 server, make an audio overview in Gemini Notebook, send a prompt to AI Studio or carry out a task you describe. A
 low-cost model takes one step at a time, and anything with consequences waits for your confirmation.
 
-**Local and private when you want it.** Whisper, Telegram TinyASR or NVIDIA Parakeet recognises speech on your computer (TinyASR also live, while people speak), TranslateGemma
-translates through Ollama or llama.cpp, Gemma, Qwen or Nemotron edit the text and write glossaries and summaries, and a
-local speech server voices the result, so a recording never leaves the machine. The Models page installs, updates and
-removes local models in a click. Prefer the cloud without Google? OpenRouter brings hundreds of models with one key.
-Keys live in the system credential store and are never passed to other programs.
+**Local and private when you want it.** Whisper, Telegram TinyASR or NVIDIA Parakeet recognises speech on your
+computer (TinyASR also live, while people speak), TranslateGemma translates through Ollama or llama.cpp, Gemma, Qwen or
+Nemotron edit the text and write glossaries and summaries, and a local speech server voices the result, so a
+recording never leaves the machine. The Models page installs local models, checks all of them for updates with one
+button and removes them in a click. Prefer the cloud without Google? OpenRouter brings hundreds of models with one
+key, and DeepL translates text with your own Free or Pro key. Keys live in the system credential store and are never
+passed to other programs.
 
 **Type to speak, conversation practice and AI assistants.** Type a line and STRILA says it into the call in the
 other language. The Conversation page talks with Gemini Live Duplex, Google's full-duplex voice model. `strila-mcp`
 lets Claude Desktop, Claude Code and other MCP clients read your saved translations and follow the meeting running now.
 
-## A 70-second tour
+## A tour with narration
 
 https://github.com/user-attachments/assets/7d69b947-46cf-4b8e-bfb1-a9417b0034f8
 
@@ -88,15 +101,19 @@ https://github.com/user-attachments/assets/7d69b947-46cf-4b8e-bfb1-a9417b0034f8
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/live-en.png" alt="Live translation with captions on top of the screen"><br><sub>Live translation, captions over every window</sub></td>
-    <td width="50%"><img src="docs/images/video-en.png" alt="Video translation pipeline with steps and progress"><br><sub>Video translation and dubbing, step by step</sub></td>
+    <td width="50%"><img src="docs/images/live-en.png" alt="Live translation: the original and the translation side by side"><br><sub>Live translation, original and translation side by side</sub></td>
+    <td width="50%"><img src="docs/images/captions-en.png" alt="Captions page with TinyASR recognition and DeepL translation"><br><sub>Captions recognised on your computer and translated by DeepL</sub></td>
   </tr>
   <tr>
+    <td><img src="docs/images/models-en.png" alt="Models page with the working mode set to Offline · GPU"><br><sub>Working mode and local models</sub></td>
+    <td><img src="docs/images/meeting-en.png" alt="Meeting page with recognition, summary and optional proofreading"><br><sub>Meeting: live text, summary, optional proofreading</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/video-en.png" alt="Translate a file page with the job progress"><br><sub>Video translation and dubbing, step by step</sub></td>
     <td><img src="docs/images/scenarios-en.png" alt="Scenarios canvas with steps switched on and off"><br><sub>Scenarios: which steps run and with which models</sub></td>
-    <td><img src="docs/images/glossaries-en.png" alt="Glossaries page with a list of glossaries and an editable table"><br><sub>Glossaries, DeepL import and export</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/pill-en.png" alt="The pill widget with its menu open"><br><sub>The pill and its menu</sub></td>
+    <td><img src="docs/images/glossaries-en.png" alt="Glossaries page with an editable table of term pairs"><br><sub>Glossaries, DeepL import and export</sub></td>
     <td><img src="docs/images/light-en.png" alt="Main window in the light theme"><br><sub>Light theme</sub></td>
   </tr>
 </table>
@@ -109,9 +126,12 @@ https://github.com/user-attachments/assets/7d69b947-46cf-4b8e-bfb1-a9417b0034f8
 2. Get a Gemini API key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Live Translate needs
    billing turned on for the key's project. A Google Cloud project (Agent Platform, formerly Vertex AI) works too,
    signed in through `gcloud`, a service account JSON or an express key.
-3. Start STRILA, paste the key on the Connection page and press "Test the connection".
-4. On the Audio page choose where the sound comes from and where the translated voice should go.
+3. Start STRILA, paste the key on the Languages & keys page and press "Test the connection".
+4. On the Sound page choose where the sound comes from and where the translated voice should go.
 5. Press Start or F9.
+
+To work without the internet, choose Offline · GPU or Offline · CPU in the working mode under the logo and install
+the models it lists on the Models page. No key is needed then.
 
 The [user guide](docs/en/user-guide.md) walks through every step, with recipes for Zoom, Google Meet and Webex.
 
@@ -140,14 +160,15 @@ the other people hear the translation, send the voice into a virtual microphone 
 that microphone in the call.
 
 **Which languages?** English and Ukrainian are the default pair, and all 79 languages of Gemini Live Translate can be
-chosen on the Connection page. The interface is in English and Ukrainian.
+chosen on the Languages & keys page. The interface is in English and Ukrainian.
 
 **How much does it cost?** STRILA is free and open source. Google bills Gemini API usage to your own key or
 project; the app shows the running cost of every session in USD, can stop a video job above a spending limit, and the local
 models cost nothing.
 
-**Does it work offline?** Recognition with Whisper, TinyASR or Parakeet, translation with TranslateGemma, editing, glossaries and
-summaries with a local Ollama model, and the local voice all run without the internet. Live translation of a call needs Gemini.
+**Does it work offline?** Yes, choose an Offline working mode. Recognition with Whisper, TinyASR or Parakeet,
+translated captions with TranslateGemma, editing, glossaries and summaries with a local Ollama model, and the local
+voice all run without the internet. Only voice translation of a call and the Conversation page need Gemini Live.
 
 **Where do my recordings go?** Sound goes only to Google (or nowhere, with local models). Transcripts and recordings
 stay on your computer. Please record people only with their consent.

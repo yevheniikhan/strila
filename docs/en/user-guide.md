@@ -78,7 +78,7 @@ together with keys stored in Windows Credential Manager.
 
 Differences from Windows: a Mac cannot capture "PC sound" without extra software. To translate Zoom or browser audio, install the free virtual device [BlackHole](https://github.com/ExistentialAudio/BlackHole) and choose it as the source; it also works as the virtual microphone for reverse translation. Background separation (HT-Demucs) is not in the Mac build yet.
 
-**Languages.** On the Connection page set the input language (spoken) and the output language (translation); all 79 Gemini Live Translate languages are available. "Recognise the original separately" runs a recogniser told the input language; without it the translation model may write Ukrainian speech as Russian or Serbian.
+**Languages.** On the Languages & keys page set the input language (spoken) and the output language (translation); all 79 Gemini Live Translate languages are available. "Recognise the original separately" runs a recogniser told the input language; without it the translation model may write Ukrainian speech as Russian or Serbian.
 
 ## 3. The main window
 
@@ -273,7 +273,7 @@ To avoid hearing the original twice, the source program must play into a virtual
 
 1. Install [VB-Audio Cable](https://vb-audio.com/Cable/).
 2. In Zoom, the browser or a player choose the **CABLE Input** output.
-3. In STRILA, on the Audio page, choose **Device** → **CABLE Output** as the source.
+3. In STRILA, on the Sound page, choose **Device** → **CABLE Output** as the source.
 4. Turn on **Original through STRILA: remove the voice** and set **Original voice** (0 % by default) and **Background**.
 
 A video file needs no cable. Both levels, and the translated voice, can be changed during a session in the toolbar

@@ -235,6 +235,11 @@ impl App {
         if std::env::var("STRILA_DEMO").is_err() {
             return;
         }
+        // для знімків: STRILA_DEMO_MODE=offline_gpu|… заповнює всі етапи, як вибір режиму роботи
+        if let Ok(m) = std::env::var("STRILA_DEMO_MODE") {
+            let mut g = self.sh.settings.lock().unwrap();
+            crate::presets::apply(&mut g, &m, false);
+        }
         if std::env::var("STRILA_DEMO_WF").as_deref() == Ok("anim") {
             // для відео: етапи перекладу відео проходять один за одним
             let settings = self.sh.settings.lock().unwrap().clone();
