@@ -10,26 +10,60 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const AVAILABLE: bool = cfg!(feature = "parakeet");
 pub const NAME: &str = "parakeet-tdt-0.6b-v3";
-const REPO: &str = "istupakov/parakeet-tdt-0.6b-v3-onnx";
-/// (файл, розмір, sha256; порожньо для звичайних файлів git)
-const FILES: [(&str, u64, &str); 3] = [
-    ("encoder-model.int8.onnx", 652_183_999, "6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09"),
-    ("decoder_joint-model.int8.onnx", 18_202_004, "eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70"),
-    ("vocab.txt", 93_939, ""),
+
+/// Варіант моделі: (ключ, назва, репозиторій HF, тека файлів у репозиторії, файли (назва, розмір, sha256)).
+pub struct Variant {
+    pub key: &'static str,
+    pub name: &'static str,
+    repo: &'static str,
+    sub: &'static str,
+    files: [(&'static str, u64, &'static str); 3],
+}
+
+pub const VARIANTS: [Variant; 2] = [
+    // NVIDIA Parakeet TDT 0.6B v3 (ONNX int8 від istupakov для onnx-asr)
+    Variant { key: "v3", name: "Parakeet TDT 0.6B v3 · NVIDIA", repo: "istupakov/parakeet-tdt-0.6b-v3-onnx", sub: "", files: [
+        ("encoder-model.int8.onnx", 652_183_999, "6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09"),
+        ("decoder_joint-model.int8.onnx", 18_202_004, "eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70"),
+        ("vocab.txt", 93_939, ""),
+    ] },
+    // Moondream Parakeet Ultra: дотренована v3, та сама будова й словник, найменше помилок в українській серед відкритих
+    Variant { key: "ultra", name: "Parakeet Ultra · Moondream", repo: "Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx", sub: "int8/", files: [
+        ("encoder-model.int8.onnx", 649_431_593, "714047d70be4b612dce02e0ab2f9e0d6552f78adc421f408d154070796bc2dcf"),
+        ("decoder_joint-model.int8.onnx", 18_203_490, "667ffde2242a560923cba6bc7f69ef03d736f8a36ca9588f2e6f9fa818cf2fc1"),
+        ("vocab.txt", 93_939, ""),
+    ] },
 ];
+
+pub fn variant(key: &str) -> &'static Variant {
+    VARIANTS.iter().find(|v| v.key == key).unwrap_or(&VARIANTS[0])
+}
+
+static CURRENT: std::sync::Mutex<&'static str> = std::sync::Mutex::new("v3");
+
+/// Який варіант використовувати (з налаштувань).
+pub fn set_variant(key: &str) {
+    *CURRENT.lock().unwrap() = variant(key).key;
+}
+
+fn current() -> &'static Variant {
+    variant(&CURRENT.lock().unwrap())
+}
+
 /// Довжина шматка для розпізнавання: модель приймає до 24 хв, але коротші шматки менше навантажують пам'ять.
 const CHUNK_SECS: usize = 120;
 
 pub fn model_dir() -> PathBuf {
-    crate::config::data_dir().join("models").join(NAME)
+    let v = current();
+    crate::config::data_dir().join("models").join(if v.key == "v3" { NAME.to_string() } else { format!("{NAME}-{}", v.key) })
 }
 
 pub fn total_size() -> u64 {
-    FILES.iter().map(|f| f.1).sum()
+    current().files.iter().map(|f| f.1).sum()
 }
 
 pub fn installed() -> bool {
-    FILES.iter().all(|(f, size, _)| std::fs::metadata(model_dir().join(f)).map(|m| m.len() == *size || *size == 0 || f.ends_with(".txt")).unwrap_or(false))
+    current().files.iter().all(|(f, size, _)| std::fs::metadata(model_dir().join(f)).map(|m| m.len() == *size || *size == 0 || f.ends_with(".txt")).unwrap_or(false))
 }
 
 pub fn delete() -> Result<u64, String> {
@@ -47,14 +81,17 @@ pub fn download(progress: &dyn Fn(u64, u64), cancel: &AtomicBool) -> Result<Path
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let total = total_size();
     let mut base = 0u64;
-    for (file, size, sha) in FILES {
+    let v = current();
+    for (file, size, sha) in v.files {
         let dst = dir.join(file);
         if std::fs::metadata(&dst).map(|m| m.len() == size).unwrap_or(false) {
             base += size;
             progress(base, total);
             continue;
         }
-        let url = format!("https://huggingface.co/{REPO}/resolve/main/{file}");
+        // словник лежить у корені репозиторію, моделі можуть бути в підтеці
+        let path = if file.ends_with(".txt") { file.to_string() } else { format!("{}{file}", v.sub) };
+        let url = format!("https://huggingface.co/{}/resolve/main/{path}", v.repo);
         let r = crate::net::agent_builder()
             .timeout_connect(std::time::Duration::from_secs(20))
             .timeout_read(std::time::Duration::from_secs(120))

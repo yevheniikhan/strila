@@ -90,6 +90,18 @@ pub struct Settings {
     pub ov_search: bool,
     pub ov_voice_engine: String,
     pub ov_voices: Vec<String>,
+    /// автоматизація браузера: вид завдання, поля завдань, модель агента, межа кроків
+    pub br_kind: String,
+    pub br_colab_model: String,
+    pub br_nb_sources: String,
+    pub br_nb_format: String,
+    pub br_nb_instructions: String,
+    pub br_studio_model: String,
+    pub br_prompt: String,
+    pub br_url: String,
+    pub br_goal: String,
+    pub br_model: String,
+    pub br_steps: u32,
     /// ділитися живим транскриптом із MCP-сервером strila-mcp (локальний файл знімка)
     pub mcp_live: bool,
     pub dark_theme: bool,
@@ -185,6 +197,8 @@ pub struct Settings {
     pub trn_local_asr: String,
     /// пакет мов TinyASR для завантаження на сторінці «Моделі»
     pub tinyasr_pack: String,
+    /// варіант Parakeet: v3 (NVIDIA) або ultra (Moondream)
+    pub parakeet_variant: String,
     // запис нарад без перекладу
     /// звідки брати співрозмовників: «system» (звук ПК, крім STRILA), «loopback» або «device»
     pub meet_source: String,
@@ -450,6 +464,17 @@ impl Default for Settings {
             ov_search: false,
             ov_voice_engine: "gemini".into(),
             ov_voices: vec![],
+            br_kind: "colab".into(),
+            br_colab_model: "gemma4:12b".into(),
+            br_nb_sources: String::new(),
+            br_nb_format: "Deep Dive".into(),
+            br_nb_instructions: String::new(),
+            br_studio_model: "Gemini 4 Hydrogen".into(),
+            br_prompt: String::new(),
+            br_url: String::new(),
+            br_goal: String::new(),
+            br_model: "gemini-3.8-flash".into(),
+            br_steps: 40,
             mcp_live: true,
             dark_theme: true,
             pill_enabled: true,
@@ -518,6 +543,7 @@ impl Default for Settings {
             trn_whisper_translate: false,
             trn_local_asr: "whisper".into(),
             tinyasr_pack: crate::tinyasr::DEFAULT_PACK.into(),
+            parakeet_variant: "ultra".into(),
             meet_source: if cfg!(windows) { "system".into() } else { "loopback".into() },
             meet_device: DEV_DEFAULT.into(),
             meet_mic: DEV_DEFAULT.into(),

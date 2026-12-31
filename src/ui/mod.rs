@@ -11,6 +11,7 @@ mod hints_page;
 mod winshape;
 mod models_page;
 mod overview_page;
+mod browser_page;
 mod shell;
 mod speak_page;
 mod speak_widget;
@@ -77,16 +78,16 @@ pub(crate) fn lang_combo_opt(ui: &mut egui::Ui, id: &str, value: &mut String, ex
 const TRANSCRIPT_TAIL: usize = 300;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Page { Connection, Audio, Subtitles, Session, Dialogue, Transcribe, Duplex, Speak, Log, Scenarios, Glossaries, Hints, Models, Overview }
+enum Page { Connection, Audio, Subtitles, Session, Dialogue, Transcribe, Duplex, Speak, Log, Scenarios, Glossaries, Hints, Models, Overview, Browser }
 
 impl Page {
-    fn all() -> [(Page, Icon, &'static str); 14] {
+    fn all() -> [(Page, Icon, &'static str); 15] {
         [(Page::Connection, Icon::Key, "nav.connection"), (Page::Audio, Icon::Mic, "nav.audio"),
          (Page::Subtitles, Icon::Subtitles, "nav.subtitles"), (Page::Session, Icon::Clock, "nav.sessions"),
          (Page::Dialogue, Icon::Document, "nav.dialogue"), (Page::Transcribe, Icon::Tone, "nav.transcribe"),
          (Page::Duplex, Icon::Duplex, "nav.duplex"), (Page::Speak, Icon::Keyboard, "nav.speak"), (Page::Log, Icon::List, "nav.log"),
          (Page::Scenarios, Icon::Flow, "nav.scenarios"), (Page::Glossaries, Icon::Book, "nav.glossaries"),
-         (Page::Hints, Icon::Search, "nav.hints"), (Page::Models, Icon::Plug, "nav.models"), (Page::Overview, Icon::Wave, "nav.overview")]
+         (Page::Hints, Icon::Search, "nav.hints"), (Page::Models, Icon::Plug, "nav.models"), (Page::Overview, Icon::Wave, "nav.overview"), (Page::Browser, Icon::External, "nav.browser")]
     }
 }
 
@@ -222,7 +223,7 @@ impl App {
         if let Ok(p) = std::env::var("STRILA_PAGE") {
             let pg = match p.as_str() {
                 "connection" => Some(Page::Connection), "audio" => Some(Page::Audio), "subtitles" => Some(Page::Subtitles),
-                "session" => Some(Page::Session), "dialogue" => Some(Page::Dialogue), "transcribe" => Some(Page::Transcribe), "scenarios" => Some(Page::Scenarios), "glossaries" => Some(Page::Glossaries), "hints" => Some(Page::Hints), "models" => Some(Page::Models), "overview" => Some(Page::Overview), "duplex" => Some(Page::Duplex), "speak" => Some(Page::Speak),
+                "session" => Some(Page::Session), "dialogue" => Some(Page::Dialogue), "transcribe" => Some(Page::Transcribe), "scenarios" => Some(Page::Scenarios), "glossaries" => Some(Page::Glossaries), "hints" => Some(Page::Hints), "models" => Some(Page::Models), "overview" => Some(Page::Overview), "browser" => Some(Page::Browser), "duplex" => Some(Page::Duplex), "speak" => Some(Page::Speak),
                 "log" => Some(Page::Log), _ => None,
             };
             self.insp = None;
@@ -911,6 +912,7 @@ impl App {
                         Page::Hints => self.page_hints(ui, p),
                         Page::Models => self.page_models(ui, p),
                         Page::Overview => self.page_overview(ui, p),
+                        Page::Browser => self.page_browser(ui, p),
                     }
                     if detail_footer(ui, p) {
                         let mut g = self.sh.settings.lock().unwrap();
@@ -1976,6 +1978,7 @@ impl eframe::App for App {
             let s = self.sh.settings.lock().unwrap().clone();
             self.sh.sync_subtitles(&s);
             crate::oai::set_local_url(&s.local_llm_url);
+            crate::parakeet::set_variant(&s.parakeet_variant);
             ctx.data_mut(|d| d.insert_temp(egui::Id::new("or-favs"), s.openrouter_favs.clone()));
         }
         // Каркас як у Linear: бічна панель на тлі вікна, а вміст лежить на заокругленій панелі з відступом 8 px.

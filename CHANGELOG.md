@@ -5,6 +5,36 @@ All notable changes to STRILA are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **TinyASR** (Telegram, Apache 2.0) as a third local recogniser next to Whisper and Parakeet: 75 languages in
+  language packs of 30–38 MB (Ukrainian, English and Russian share `en-ru-uk`), punctuation, capitals and word
+  timestamps, language detection with tinylid, hotwords from the vocabulary. It is pure Rust with no dependencies and
+  runs many times faster than real time (an 11-second clip in about a second including loading). For meetings and
+  captions it is a real streaming engine: text appears while people speak and is refined at pauses, offline and free.
+- **Overviews** (new page): a talk, a column, a news bulletin, a book review, a debate or a five-minute brief from your
+  materials: files and folders (PDF, EPUB, Office, text, HTML), web pages and RSS/Atom feeds (items from the chosen
+  period with the full articles). The script is planned with a source for every claim, written under explicit rules of
+  natural speech, checked for AI-podcast clichés without a model and fixed once; then each role is voiced (Gemini TTS
+  or the local speech server) in parallel and the lines are joined with pauses. Script, sources and MP3/WAV go to
+  Documents/STRILA/Overviews; lines can be edited and voiced again.
+- **Browser** (new page): STRILA drives a separate Google Chrome profile through the DevTools Protocol. Ready tasks:
+  start a model in Google Colab on a GPU (the STRILA notebook installs Ollama and a temporary Cloudflare tunnel, and
+  the address becomes STRILA's local server in one click), make an audio overview in Gemini Notebook, send a prompt to
+  Google AI Studio, or describe your own task. A low-cost model (Gemini 3.8 Flash by default) sees the numbered page
+  elements and takes one action at a time; actions with consequences wait for your confirmation and it never types
+  passwords.
+- **Parakeet Ultra** (Moondream's post-trained Parakeet v3, CC-BY-4.0) as the default Parakeet variant: the fewest
+  Ukrainian errors among open models in published tests.
+
+### Fixed
+- **The black rectangle around the pill on Windows.** OpenGL transparency depends on the GPU driver; the pill and the
+  hints window now take the shape of what they draw (a window region of rounded rectangles), so nothing else is shown
+  whatever the driver does, and clicks outside reach the windows underneath.
+
+### Changed
+- The Chrome status and the list of TinyASR packs are checked in the background, so the pages that show them do not
+  slow down drawing.
+
 ## [0.9.3-beta] - 2026-12-23
 
 ### Added

@@ -5,9 +5,10 @@ use crate::i18n::{self, set_lang, t, tf};
 use egui::{Color32, Margin, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
 /// Сторінки, що відкриваються в центрі замість транскрипту; решта (налаштування) висувається праворуч.
-pub(super) const MAIN_PAGES: [(Page, Icon, &str); 8] = [
+pub(super) const MAIN_PAGES: [(Page, Icon, &str); 9] = [
     (Page::Transcribe, Icon::Tone, "nav.transcribe"),
     (Page::Overview, Icon::Wave, "nav.overview"),
+    (Page::Browser, Icon::External, "nav.browser"),
     (Page::Scenarios, Icon::Flow, "nav.scenarios"),
     (Page::Glossaries, Icon::Book, "nav.glossaries"),
     (Page::Hints, Icon::Search, "nav.hints"),
@@ -214,6 +215,7 @@ impl App {
                         Page::Glossaries => self.page_glossaries(ui, p),
                         Page::Hints => self.page_hints(ui, p),
                         Page::Overview => self.page_overview(ui, p),
+                        Page::Browser => self.page_browser(ui, p),
                         _ => {}
                     }
                     if detail_footer(ui, p) {

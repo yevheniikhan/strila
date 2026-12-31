@@ -978,7 +978,7 @@ fn run(spec: &JobSpec, key: &str, ctx: &Ctx) -> Result<(), String> {
         mark.save(&folder);
     }
     // підписи налаштувань: результат етапу береться з попереднього запуску лише за тих самих налаштувань
-    let local_model = if spec.local_asr == "parakeet" { crate::parakeet::NAME.to_string() }
+    let local_model = if spec.local_asr == "parakeet" { crate::parakeet::model_dir().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() }
         else if spec.local_asr == "tinyasr" { format!("tinyasr-{}", crate::tinyasr::installed().join("+")) } else { format!("{}{}", spec.whisper_model, if spec.whisper_translate { ">en" } else { "" }) };
     let asr_sig = format!("{}|{}|{}|{}|{}|{}|{}", spec.engine, if spec.engine == "whisper" { local_model.as_str() } else { spec.asr() },
                           spec.diarization, spec.timestamps, spec.smart, spec.language_codes.join(","), spec.vocabulary.join(","));

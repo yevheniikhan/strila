@@ -80,11 +80,23 @@ fn aux_ready() -> bool {
     AUX.iter().all(|(f, _, _)| dir().join(f).is_file())
 }
 
+static CACHE: std::sync::Mutex<Option<(std::time::Instant, Vec<String>)>> = std::sync::Mutex::new(None);
+
+/// Встановлені пакети (інтерфейс питає щокадру, тож перевірка файлів не частіше ніж раз на 2 с).
 pub fn installed() -> Vec<String> {
-    if !aux_ready() {
-        return vec![];
+    let mut g = CACHE.lock().unwrap();
+    if let Some((t, v)) = g.as_ref() {
+        if t.elapsed() < std::time::Duration::from_secs(2) { return v.clone(); }
     }
-    PACKS.iter().filter(|(p, _, _)| pack_path(p).is_file()).map(|(p, _, _)| p.to_string()).collect()
+    let v: Vec<String> = if !aux_ready() { vec![] } else {
+        PACKS.iter().filter(|(p, _, _)| pack_path(p).is_file()).map(|(p, _, _)| p.to_string()).collect()
+    };
+    *g = Some((std::time::Instant::now(), v.clone()));
+    v
+}
+
+fn invalidate() {
+    *CACHE.lock().unwrap() = None;
 }
 
 pub fn pack_size(pack: &str) -> u64 {
@@ -169,6 +181,7 @@ pub fn download(pack: &str, progress: &dyn Fn(u64, u64), cancel: &AtomicBool) ->
         if !ok { return Err(last); }
         base += size;
     }
+    invalidate();
     Ok(())
 }
 
@@ -178,8 +191,10 @@ pub fn delete(pack: &str) -> Result<u64, String> {
     if p.exists() {
         std::fs::remove_file(&p).map_err(|e| e.to_string())?;
     }
+    invalidate();
     if installed().is_empty() {
         for (f, _, _) in AUX { let _ = std::fs::remove_file(dir().join(f)); }
+        invalidate();
     }
     Ok(n)
 }

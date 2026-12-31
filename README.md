@@ -60,7 +60,15 @@ recognises a video live on one page. Pairs can be edited, merged, exported to De
 also build a glossary from presentations and documents, finding the established equivalents in terminology databases
 and official sources through Google Search.
 
-**Local and private when you want it.** Whisper or NVIDIA Parakeet recognises speech on your computer, TranslateGemma
+**Overviews.** Turn a book, a set of documents, a few links or a news feed into a talk between two hosts, a personal
+column, a news bulletin, a book review, a debate or a five-minute brief. Every claim in the plan names its source, the
+script follows rules of natural speech without the usual AI-podcast clichés, and each role gets its own voice.
+
+**Browser tasks.** STRILA can drive a separate Chrome profile: start a model on a Colab GPU and use it as a local
+server, make an audio overview in Gemini Notebook, send a prompt to AI Studio or carry out a task you describe. A
+low-cost model takes one step at a time, and anything with consequences waits for your confirmation.
+
+**Local and private when you want it.** Whisper, Telegram TinyASR or NVIDIA Parakeet recognises speech on your computer (TinyASR also live, while people speak), TranslateGemma
 translates through Ollama or llama.cpp, Gemma, Qwen or Nemotron edit the text and write glossaries and summaries, and a
 local speech server voices the result, so a recording never leaves the machine. The Models page installs, updates and
 removes local models in a click. Prefer the cloud without Google? OpenRouter brings hundreds of models with one key.
@@ -138,7 +146,7 @@ chosen on the Connection page. The interface is in English and Ukrainian.
 project; the app shows the running cost of every session in USD, can stop a video job above a spending limit, and the local
 models cost nothing.
 
-**Does it work offline?** Recognition with Whisper or Parakeet, translation with TranslateGemma, editing, glossaries and
+**Does it work offline?** Recognition with Whisper, TinyASR or Parakeet, translation with TranslateGemma, editing, glossaries and
 summaries with a local Ollama model, and the local voice all run without the internet. Live translation of a call needs Gemini.
 
 **Where do my recordings go?** Sound goes only to Google (or nowhere, with local models). Transcripts and recordings

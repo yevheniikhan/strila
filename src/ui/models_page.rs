@@ -164,6 +164,9 @@ impl App {
             ui.add_space(8.0);
         }
         if section_header(ui, p, "models-parakeet", "NVIDIA Parakeet", true) {
+            let vars: Vec<(&str, String)> = crate::parakeet::VARIANTS.iter().map(|v| (v.key, v.name.to_string())).collect();
+            row(ui, p, t("pk.variant"), |ui| segmented(ui, p, &mut s.parakeet_variant, &vars, None));
+            crate::parakeet::set_variant(&s.parakeet_variant);
             self.parakeet_manager(ui, p);
             ui.add_space(8.0);
         }

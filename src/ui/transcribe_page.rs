@@ -1049,6 +1049,9 @@ impl App {
         let opts = [("whisper", "Whisper".to_string()), ("tinyasr", "TinyASR".to_string()), ("parakeet", "Parakeet (NVIDIA)".to_string())];
         row(ui, p, t("pk.local_asr"), |ui| segmented(ui, p, &mut s.trn_local_asr, &opts, None));
         if s.trn_local_asr == "parakeet" {
+            let vars: Vec<(&str, String)> = crate::parakeet::VARIANTS.iter().map(|v| (v.key, v.name.to_string())).collect();
+            row(ui, p, t("pk.variant"), |ui| segmented(ui, p, &mut s.parakeet_variant, &vars, None));
+            crate::parakeet::set_variant(&s.parakeet_variant);
             self.parakeet_manager(ui, p);
         }
         if s.trn_local_asr == "tinyasr" {

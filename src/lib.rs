@@ -23,6 +23,7 @@ pub mod oai;
 pub mod parakeet;
 pub mod tinyasr;
 pub mod overview;
+pub mod browser;
 pub mod localtts;
 pub mod logging;
 pub mod meeting;
